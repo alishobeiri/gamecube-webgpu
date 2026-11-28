@@ -1,0 +1,3 @@
+[submodule "vendor/dolphin"]
+	path = vendor/dolphin
+	url = https://github.com/dolphin-emu/dolphin.git

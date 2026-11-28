@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// gc-webgpu page: starts one emulator instance (or two, for the comparison view), shows the picture,
+// feeds the controller, and reports speed.
+import * as S from './shared.js';
+import { initGPU, GpuRenderer } from './gpu.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const logEl = $('log');
+function log(s) {
+  logEl.textContent += s + '\n';
+  if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-15000);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ------------------------------------------------------------------ controller
+const KEYS = {   // keyboard code -> pad input
+  KeyX: 'A', KeyZ: 'B', KeyS: 'X', KeyA: 'Y', KeyD: 'Z', Enter: 'Start', KeyQ: 'L', KeyW: 'R',
+  ArrowUp: 'MU', ArrowDown: 'MD', ArrowLeft: 'ML', ArrowRight: 'MR',
+  KeyI: 'CU', KeyK: 'CD', KeyJ: 'CL', KeyL: 'CR',
+  KeyT: 'DU', KeyG: 'DD', KeyF: 'DL', KeyH: 'DR',
+};
+const LABELS = { A: 'A', B: 'B', X: 'X', Y: 'Y', Z: 'Z', Start: 'Start', L: 'L', R: 'R',
+  MU: 'Stick ↑', MD: 'Stick ↓', ML: 'Stick ←', MR: 'Stick →', CU: 'C ↑', CD: 'C ↓', CL: 'C ←', CR: 'C →',
+  DU: 'D-pad ↑', DD: 'D-pad ↓', DL: 'D-pad ←', DR: 'D-pad →' };
+const keyName = (code) => code.replace('Key', '').replace('Arrow', '').replace('Enter', '⏎');
+const padState = new Float32Array(S.PAD_INPUTS.length);
+const padButtons = {};
+function setPad(name, v) {
+  const i = S.PAD_INPUTS.indexOf(name);
+  if (i < 0) return;
+  padState[i] = v;
+  padButtons[name]?.classList.toggle('on', v > 0);
+  for (const inst of instances) inst.writePad();
+}
+{
+  const pad = $('pad');
+  const groups = [['Buttons', ['A', 'B', 'X', 'Y', 'Z', 'Start', 'L', 'R']], ['Control stick', ['ML', 'MU', 'MD', 'MR']],
+    ['C-stick', ['CL', 'CU', 'CD', 'CR']], ['D-pad', ['DL', 'DU', 'DD', 'DR']]];
+  for (const [title, names] of groups) {
+    const sep = document.createElement('div'); sep.className = 'sep'; sep.textContent = title; pad.appendChild(sep);
+    for (const n of names) {
+      const b = document.createElement('button');
+      const key = Object.keys(KEYS).find((k) => KEYS[k] === n);
+      b.innerHTML = `${LABELS[n]}<small>${keyName(key)}</small>`;
+      b.title = `${LABELS[n]} — keyboard: ${keyName(key)}`;
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); setPad(n, 1); });
+      const up = () => setPad(n, 0);
+      b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+      padButtons[n] = b; pad.appendChild(b);
+    }
+  }
+}
+addEventListener('keydown', (e) => { const n = KEYS[e.code]; if (n && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) setPad(n, 1); } });
+addEventListener('keyup', (e) => { const n = KEYS[e.code]; if (n) { e.preventDefault(); setPad(n, 0); } });
+addEventListener('blur', () => { for (const n of S.PAD_INPUTS) setPad(n, 0); });
+
+// ------------------------------------------------------------------ emulator instance
+const instances = [];
+class Instance {
+  constructor(backend, label) {
+    this.backend = backend;          // 'software' | 'webgpu'
+    this.label = label;
+    this.ready = false; this.heap = null; this.shared = 0; this.lastSeq = 0; this.frames = 0;
+    const view = document.createElement('div'); view.className = 'view';
+    this.canvas = document.createElement('canvas'); this.canvas.width = 640; this.canvas.height = 480;
+    const tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = label;
+    view.append(this.canvas, tag); $('views').appendChild(view); this.view = view;
+    this.worker = new Worker(new URL('./host-worker.js', import.meta.url), { type: 'module' });
+    this.readyPromise = new Promise((res) => { this._res = res; });
+    this.worker.onmessage = (e) => this.onMessage(e.data);
+    this.worker.onerror = (e) => log(`[${label}] worker error: ${e.message}`);
+  }
+  onMessage(m) {
+    if (m.t === 'log') { if (!/^\s*$/.test(m.s)) log(`[${this.label}] ${m.s}`); }
+    else if (m.t === 'fatal') { log(`[${this.label}] FATAL ${m.s}`); $('info').textContent = 'The emulator core failed to start: ' + m.s; }
+    else if (m.t === 'memory') {
+      this.heap = m.buffer; this.shared = m.shared;
+      this.u8 = new Uint8Array(m.buffer); this.u32 = new Uint32Array(m.buffer); this.i32 = new Int32Array(m.buffer); this.f32 = new Float32Array(m.buffer);
+      this.maybeReady();
+    } else if (m.t === 'notify') {
+      if (m.kind === 'ready') { this.coreReady = true; this.maybeReady(); }
+      else if (m.kind === 'title') this.title = m.text;
+      else log(`[${this.label}] ${m.kind}: ${m.text}`);
+      if (m.kind === 'error' || m.kind === 'alert') $('info').textContent = m.text;
+    }
+  }
+  maybeReady() { if (this.heap && this.coreReady && !this.ready) { this.ready = true; this._res(); } }
+  cmd(text) { this.worker.postMessage({ t: 'cmd', text }); }
+  writePad() { if (this.ready) this.f32.set(padState, (this.shared + S.PAD) >> 2); }
+  boot(file, name) {
+    this.cmd('set backend ' + ({ webgpu: 'WebGPU', software: 'Software Renderer', none: 'Null' })[this.backend]);
+    this.cmd('set cpu ' + $('cpu').value);
+    this.cmd('set dualcore ' + ($('dual').checked ? 1 : 0));
+    this.cmd('set ir ' + $('ir').value);
+    this.cmd('set speed ' + ($('uncap').checked ? 0 : 1));
+    this.meas = null; this.speedAvg = null; this.pending = null;
+    // release a core that is waiting for a frame go-ahead, so it can stop
+    Atomics.store(this.u32, (this.shared + S.ABORT_WAIT) >> 2, 1);
+    Atomics.notify(this.i32, (this.shared + S.SW_ACK) >> 2); Atomics.notify(this.i32, (this.shared + S.FRAMES_DONE) >> 2);
+    this.worker.postMessage({ t: 'file', file, name });
+  }
+  stat(off) { return this.f32[(this.shared + off) >> 2]; }
+  shown() { return this.gpu ? this.gpu.stats.frames : this.frames; }
+  state() { return Atomics.load(this.u32, (this.shared + S.CORE_STATE) >> 2); }
+  // Software renderer output: copy the newest finished frame out of shared memory.
+  drawSoftware() {
+    const seq = Atomics.load(this.u32, (this.shared + S.SW_SEQ) >> 2);
+    if (seq === this.lastSeq) return false;
+    this.lastSeq = seq; this.frames++;
+    const w = this.u32[(this.shared + S.SW_W) >> 2], h = this.u32[(this.shared + S.SW_H) >> 2];
+    const ptr = this.u32[((this.shared + S.SW_PTR) >> 2) + (seq & 1)];
+    if (!w || !h) return false;
+    if (!this.ctx2d) this.ctx2d = this.canvas.getContext('2d', { willReadFrequently: true });
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.image = null; }
+    if (!this.image) this.image = this.ctx2d.createImageData(w, h);
+    this.image.data.set(this.u8.subarray(ptr, ptr + w * h * 4));
+    this.ctx2d.putImageData(this.image, 0, 0);
+    if (comparing()) { this.pending = this.image; this.pendingSeq = seq; compareStep(); }
+    return true;
+  }
+  // WebGPU renderer: created once the core's memory is visible; tells the core what the GPU can do.
+  async setupGpu() {
+    const gpu = await initGPU();
+    this.u32[(this.shared + S.GPU_CAPS) >> 2] = gpu.dualSrc ? 1 : 0;
+    this.gpu = new GpuRenderer(gpu, this.canvas, this.heap, this.shared, (m) => log(`[${this.label}] ${m}`));
+    this.gpuInfo = gpu.info;
+    if (comparing()) this.gpu.onPresent = () => {   // keep a copy of the picture, hold the core until it is compared
+      if (!this.cap) { this.cap = document.createElement('canvas'); this.cap.width = 640; this.cap.height = 480; this.cap2d = this.cap.getContext('2d', { willReadFrequently: true }); }
+      this.cap2d.drawImage(this.canvas, 0, 0, 640, 480);
+      this.pending = this.cap2d.getImageData(0, 0, 640, 480);
+      compareStep();
+    };
+  }
+  destroy() { if (this.gpu) this.gpu.destroy(); this.worker.terminate(); this.view.remove(); }
+}
+
+// ------------------------------------------------------------------ comparison view
+// Both instances run in lockstep: each shows frame N and waits. When both pictures are here they are
+// compared pixel by pixel, the result is shown, and both are released to draw frame N+1.
+const comparing = () => $('renderer').value === 'compare';
+const cmp = { frames: 0, last: null };
+function compareStep() {
+  const g = instances.find((i) => i.backend === 'webgpu'), s = instances.find((i) => i.backend === 'software');
+  if (!g || !s || !g.pending || !s.pending) return;
+  const a = g.pending.data, b = s.pending.data, w = s.pending.width, h = s.pending.height;
+  let dc = $('diffcanvas');
+  if (!dc) {
+    const view = document.createElement('div'); view.className = 'view'; dc = document.createElement('canvas'); dc.id = 'diffcanvas';
+    const tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = 'Difference (brighter = more different)';
+    view.append(dc, tag); $('views').appendChild(view);
+  }
+  if (dc.width !== w || dc.height !== h) { dc.width = w; dc.height = h; }
+  const ctx = dc.getContext('2d'), out = ctx.createImageData(w, h), o = out.data;
+  let any = 0, big = 0, max = 0, sum = 0;
+  const same = g.pending.width === w && g.pending.height === h;
+  if (same) for (let i = 0; i < a.length; i += 4) {
+    const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (d) { any++; if (d > 16) big++; if (d > max) max = d; sum += d; }
+    const v = Math.min(255, d * 4); o[i] = v; o[i + 1] = d > 16 ? 0 : v; o[i + 2] = d > 16 ? 0 : v; o[i + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+  const n = w * h;
+  cmp.frames++;
+  cmp.last = { frame: cmp.frames, pixels: n, differing: any, clearlyDifferent: big, maxDifference: max, meanDifference: sum / n };
+  $('diff').textContent = same ? `Frame ${cmp.frames}: ${big.toLocaleString()} of ${n.toLocaleString()} pixels (${(100 * big / n).toFixed(2)}%) clearly differ from the Software renderer (more than 16/255 in a channel); ${any.toLocaleString()} (${(100 * any / n).toFixed(1)}%) differ at all; largest difference ${max}/255.` : 'The two pictures have different sizes; nothing compared.';
+  g.pending = null; s.pending = null;
+  g.gpu.ack();
+  Atomics.store(s.u32, (s.shared + S.SW_ACK) >> 2, s.pendingSeq); Atomics.notify(s.i32, (s.shared + S.SW_ACK) >> 2);
+}
+
+// ------------------------------------------------------------------ page logic
+let current = null;   // { file, name }
+function wantedBackends() {
+  const r = $('renderer').value;
+  return r === 'compare' ? ['webgpu', 'software'] : [r];
+}
+async function start() {
+  for (const i of instances) i.destroy();
+  instances.length = 0;
+  const names = { webgpu: 'WebGPU', software: 'Software renderer', none: 'No picture' };
+  for (const b of wantedBackends()) instances.push(new Instance(b, names[b]));
+  $('info').textContent = 'Loading the emulator core…';
+  await Promise.all(instances.map((i) => i.readyPromise));
+  try {
+    for (const i of instances) if (i.backend === 'webgpu') await i.setupGpu();
+  } catch (e) {
+    $('info').textContent = 'WebGPU could not be started: ' + e.message + ' — choose the Software picture instead.';
+    log(String(e.stack || e));
+    return;
+  }
+  const g = instances.find((i) => i.gpuInfo);
+  $('gpuinfo').textContent = g ? `WebGPU adapter: ${[g.gpuInfo.vendor, g.gpuInfo.architecture, g.gpuInfo.device, g.gpuInfo.description].filter(Boolean).join(' / ') || 'unnamed'}${g.gpuInfo.isFallbackAdapter ? ' (SOFTWARE FALLBACK)' : ' (hardware)'}` : '';
+  $('info').textContent = current ? '' : 'Ready. Open a file or start the built-in test.';
+  $('diffcanvas')?.parentElement.remove(); $('diff').textContent = ''; cmp.frames = 0; cmp.last = null;
+  for (const i of instances) { Atomics.store(i.u32, (i.shared + S.LOCKSTEP) >> 2, comparing() ? 1 : 0); i.writePad(); if (current) i.boot(current.file, current.name); }
+  if (current) $('drop').style.display = 'none';
+}
+function load(file, name) {
+  current = { file, name };
+  $('drop').style.display = 'none';
+  $('info').textContent = 'Starting ' + name + '…';
+  for (const i of instances) if (i.ready) i.boot(file, name);
+}
+async function loadUrl(url) {
+  const r = await fetch(url);
+  if (!r.ok) { $('info').textContent = `Could not fetch ${url}`; return; }
+  load(await r.blob(), url.split('/').pop());
+}
+$('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) load(f, f.name); e.target.value = ''; });
+$('demo').addEventListener('click', () => loadUrl('testrom/gxtest.dol'));
+$('bench').addEventListener('click', () => loadUrl('testrom/gxbench.dol'));
+addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drag'); });
+addEventListener('dragleave', () => document.body.classList.remove('drag'));
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) load(f, f.name); });
+for (const id of ['renderer']) $(id).addEventListener('change', start);
+for (const id of ['cpu', 'dual', 'ir']) $(id).addEventListener('change', () => { if (current) load(current.file, current.name); });
+$('uncap').addEventListener('change', () => { for (const i of instances) i.cmd('set speed ' + ($('uncap').checked ? 0 : 1)); });
+
+const STATE = { 0: 'stopped', 1: 'paused', 2: 'running', 3: 'stopping', 4: 'starting', 100: 'no game' };
+let lastStats = 0;
+// Speed is measured here, not taken from Dolphin's own counters: emulated seconds that passed per
+// real second (100% = a real GameCube), and pictures actually put on the page per second.
+function measure(i, now) {
+  const emu = new DataView(i.heap).getFloat64(i.shared + S.EMU_SECONDS, true);
+  const m = i.meas;
+  if (m && emu >= m.emu && now > m.t) {
+    const dt = (now - m.t) / 1000;
+    i.speed = (emu - m.emu) / dt; i.fps = (i.shown() - m.frames) / dt;
+    i.speedAvg = i.speedAvg == null ? i.speed : i.speedAvg * 0.8 + i.speed * 0.2;
+  }
+  i.meas = { emu, t: now, frames: i.shown() };
+}
+function tick(now) {
+  requestAnimationFrame(tick);
+  for (const i of instances) {
+    if (!i.ready) continue;
+    if (i.backend === 'software') i.drawSoftware();
+    else if (i.gpu) i.gpu.frame();
+  }
+  if (now - lastStats > 500) {
+    lastStats = now;
+    const parts = [];
+    for (const i of instances) {
+      if (!i.ready) continue;
+      const st = i.state();
+      measure(i, now);
+      if (st === 2 && $('info').textContent.startsWith('Starting')) $('info').textContent = 'Running ' + (current?.name || '');
+      parts.push(st === 2 ? `${instances.length > 1 ? i.label + ': ' : ''}<b>${(i.fps || 0).toFixed(1)}</b> fps · <b>${((i.speed || 0) * 100).toFixed(0)}%</b> speed` : STATE[st] || '');
+    }
+    $('stats').innerHTML = parts.join(' &nbsp;|&nbsp; ') || 'loading';
+    const j = instances.find((i) => i.ready);
+    if (j && $('cpu').value === '6') {
+      const r = (o) => Atomics.load(j.u32, (j.shared + o) >> 2);
+      const inl = r(S.JIT_INLINE), fb = r(S.JIT_FALLBACK);
+      $('jitinfo').textContent = `Translator: ${r(S.JIT_BLOCKS)} hot blocks in ${r(S.JIT_MODULES)} WebAssembly modules; ${inl} instructions translated, ${fb} left to the interpreter (${inl + fb ? (100 * inl / (inl + fb)).toFixed(0) : 0}% translated)`;
+    } else $('jitinfo').textContent = '';
+  }
+}
+requestAnimationFrame(tick);
+
+// URL switches: ?renderer=software|webgpu|compare, ?cpu=0|5|6, ?demo, ?bench, ?uncap, ?dual, ?ir=N
+if (params.has('renderer')) $('renderer').value = params.get('renderer');
+if (params.has('cpu')) $('cpu').value = params.get('cpu');
+if (params.has('ir')) $('ir').value = params.get('ir');
+if (params.has('uncap')) $('uncap').checked = true;
+if (params.has('dual')) $('dual').checked = true;
+window.gcw = { instances, S, load, loadUrl, cmp };   // for debugging from the console
+start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); });
