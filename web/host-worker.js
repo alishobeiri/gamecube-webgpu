@@ -52,9 +52,14 @@ self.onmessage = (e) => {
 };
 
 // The page picks the memory size (phones get less); it can still grow up to 1 GiB if a game needs it.
-const memMiB = Math.max(320, Math.min(1024, +new URL(self.location.href).searchParams.get('mem') || 640));
-const wasmMemory = new WebAssembly.Memory({ initial: memMiB * 16, maximum: 1024 * 16, shared: true });
+// Safari on iPhone reserves a shared memory's whole maximum up front and kills the tab if that is too
+// much, so phones get a fixed size (maximum = initial, no growth).
+const q = new URL(self.location.href).searchParams;
+const memMiB = Math.max(320, Math.min(1024, +q.get('mem') || 640));
+const maxMiB = q.get('grow') === '0' ? memMiB : 1024;
+const wasmMemory = new WebAssembly.Memory({ initial: memMiB * 16, maximum: maxMiB * 16, shared: true });
 
+post({ t: 'log', s: `[startup] shared memory ${memMiB} MiB (max ${maxMiB}) created; loading the emulator…` });
 createDolphin({
   wasmMemory,
   print: (s) => post({ t: 'log', s }),
@@ -63,5 +68,6 @@ createDolphin({
   onAbort: (what) => post({ t: 'log', s: 'ABORT ' + what + '\n' + new Error().stack, err: true }),
 }).then((mod) => {
   M = mod;
+  post({ t: 'log', s: '[startup] emulator loaded' });
   post({ t: 'memory', buffer: M.wasmMemory.buffer, shared: M._gc_shared(), audio: M._gc_audio() });
 }).catch((err) => post({ t: 'fatal', s: String(err && err.stack || err) }));

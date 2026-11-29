@@ -10,6 +10,7 @@ const params = new URLSearchParams(location.search);
 const logEl = $('log');
 function log(s) {
   logEl.textContent += s + '\n';
+  if (/\[startup\]|booted|WebGPU adapter/.test(s)) setTimeout(() => window.saveReport?.(), 0);
   if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-15000);
   logEl.scrollTop = logEl.scrollHeight;
 }
@@ -142,6 +143,7 @@ class Instance {
     view.append(this.canvas, tag); $('views').appendChild(view); this.view = view;
     const wurl = new URL('./host-worker.js', import.meta.url);
     wurl.searchParams.set('mem', String(memoryMiB()));
+    if (matchMedia('(pointer:coarse)').matches) wurl.searchParams.set('grow', '0');   // fixed size on phones
     this.worker = new Worker(wurl, { type: 'module' });
     this.readyPromise = new Promise((res) => { this._res = res; });
     this.worker.onmessage = (e) => this.onMessage(e.data);
@@ -219,11 +221,11 @@ class Instance {
   destroy() { if (this.gpu) this.gpu.destroy(); this.worker.terminate(); this.view.remove(); }
 }
 
-// Emulator memory: 640 MiB on computers, 448 MiB on phones and tablets (whose browsers kill tabs that
+// Emulator memory: 640 MiB on computers, 384 MiB (fixed) on phones and tablets (whose browsers kill tabs that
 // take too much); ?mem=N overrides.
 function memoryMiB() {
   if (params.has('mem')) return +params.get('mem');
-  return matchMedia('(pointer:coarse)').matches ? 448 : 640;
+  return matchMedia('(pointer:coarse)').matches ? 384 : 640;
 }
 
 // ------------------------------------------------------------------ comparison view
@@ -470,7 +472,9 @@ function crashReport() {
     deviceMemory: navigator.deviceMemory || '', log: logEl.textContent.slice(-2500),
   };
 }
-setInterval(() => { if (current) try { localStorage.setItem('gcw-last', JSON.stringify(crashReport())); } catch { /* full or blocked */ } }, 2000);
+function saveReport() { if (current) try { localStorage.setItem('gcw-last', JSON.stringify(crashReport())); } catch { /* full or blocked */ } }
+setInterval(saveReport, 2000);
+window.saveReport = saveReport;
 addEventListener('pagehide', () => { try { const l = JSON.parse(localStorage.getItem('gcw-last') || 'null'); if (l) { l.clean = true; localStorage.setItem('gcw-last', JSON.stringify(l)); } } catch { /* ignore */ } });
 
 // Everything useful for a bug report, copied in one tap (phones have no developer console).
