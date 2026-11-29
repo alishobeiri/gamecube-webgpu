@@ -430,7 +430,9 @@ public:
   {
     get(T0); I32(0xBFFFFFFFu); op(0x71); I32(0x80000000u); op(0x6B); tee(M0); I32(s_ram_limit); op(0x49);
   }
-  void RamPtr() { get(M0); I32(s_ram_base); op(0x6A); }
+  // RAM accesses: the base of emulated RAM goes into the load/store offset immediate (memb)
+  void RamPtr() { get(M0); }
+  void memb(u8 o, u8 align) { op(o); c.uleb(align); c.uleb(s_ram_base); }
   void Bswap32()  // i32 on stack -> byte-swapped
   {
     set(M2);
@@ -448,17 +450,17 @@ public:
     if (direct)
     {
       DirectPtr();
-      if (kind == 0) mem(0x2D, 0);
-      else if (kind == 3) { mem(0x28, 0); Bswap32(); }
-      else { mem(0x2F, 0); Bswap16(); }
+      if (kind == 0) memb(0x2D, 0);
+      else if (kind == 3) { memb(0x28, 0); Bswap32(); }
+      else { memb(0x2F, 0); Bswap16(); }
       return;
     }
     if (!s_fast_ram) { get(T0); call(kind == 0 ? FN_R8 : kind == 3 ? FN_R32 : FN_R16); return; }
     RamCheck(); op(0x04); op(0x7F);
     RamPtr();
-    if (kind == 0) mem(0x2D, 0);
-    else if (kind == 3) { mem(0x28, 0); Bswap32(); }
-    else { mem(0x2F, 0); Bswap16(); }
+    if (kind == 0) memb(0x2D, 0);
+    else if (kind == 3) { memb(0x28, 0); Bswap32(); }
+    else { memb(0x2F, 0); Bswap16(); }
     Else();
     if (kind == 0) { get(T0); call(FN_R8); }
     else
@@ -473,14 +475,14 @@ public:
   {
     if (direct)
     {
-      DirectPtr(); mem(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
-      DirectPtr(); I32(4); op(0x6A); mem(0x28, 0); Bswap32(); op(0xAD); op(0x84);
+      DirectPtr(); memb(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
+      DirectPtr(); I32(4); op(0x6A); memb(0x28, 0); Bswap32(); op(0xAD); op(0x84);
       return;
     }
     if (!s_fast_ram) { get(T0); call(FN_R64); return; }
     RamCheck(); op(0x04); op(0x7E);
-    RamPtr(); mem(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
-    RamPtr(); I32(4); op(0x6A); mem(0x28, 0); Bswap32(); op(0xAD); op(0x84);
+    RamPtr(); memb(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
+    RamPtr(); I32(4); op(0x6A); memb(0x28, 0); Bswap32(); op(0xAD); op(0x84);
     Else(); get(T0); call(FN_R64); End();
   }
   // value in local `v` (i32), kind: 0 u8, 1 u16, 3 u32
@@ -489,17 +491,17 @@ public:
     if (direct)
     {
       DirectPtr(); get(v);
-      if (kind == 0) mem(0x3A, 0);
-      else if (kind == 3) { Bswap32(); mem(0x36, 0); }
-      else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
+      if (kind == 0) memb(0x3A, 0);
+      else if (kind == 3) { Bswap32(); memb(0x36, 0); }
+      else { I32(0xFFFF); op(0x71); Bswap16(); memb(0x3B, 0); }
       return;
     }
     if (!s_fast_ram) { get(v); get(T0); call(kind == 0 ? FN_W8 : kind == 3 ? FN_W32 : FN_W16); return; }
     RamCheck(); If();
     RamPtr(); get(v);
-    if (kind == 0) mem(0x3A, 0);
-    else if (kind == 3) { Bswap32(); mem(0x36, 0); }
-    else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
+    if (kind == 0) memb(0x3A, 0);
+    else if (kind == 3) { Bswap32(); memb(0x36, 0); }
+    else { I32(0xFFFF); op(0x71); Bswap16(); memb(0x3B, 0); }
     Else();
     GatherPipeCheck(); If(); GpWrite(kind, v);
     Else();
@@ -516,14 +518,14 @@ public:
   {
     if (direct)
     {
-      DirectPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); mem(0x36, 0);
-      DirectPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); mem(0x36, 0);
+      DirectPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); memb(0x36, 0);
+      DirectPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); memb(0x36, 0);
       return;
     }
     if (!s_fast_ram) { get(v); get(T0); call(FN_W64); return; }
     RamCheck(); If();
-    RamPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); mem(0x36, 0);
-    RamPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); mem(0x36, 0);
+    RamPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); memb(0x36, 0);
+    RamPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); memb(0x36, 0);
     Else();
     GatherPipeCheck(); If();
     get(v); I64(32); op(0x88); op(0xA7); set(M1); GpWrite(3, M1);
@@ -580,7 +582,7 @@ public:
   // EABI: r1 (stack), r2 and r13 (small data areas) always point into main RAM, so accesses based on
   // them skip the RAM check and address the RAM buffer directly (masked to its 32 MB allocation)
   bool direct = false;
-  void DirectPtr() { get(T0); I32(s_ram_mask); op(0x71); I32(s_ram_base); op(0x6A); }
+  void DirectPtr() { get(T0); I32(s_ram_mask); op(0x71); }  // + s_ram_base via memb
   void EA_X(u32 inst)
   {
     direct = false;
@@ -783,7 +785,7 @@ public:
     RamCheck();
     A(spr(SPR_HID0)); ld32(); I32(14); op(0x76); I32(1); op(0x71); op(0x71);  // HID0.DCE as 0/1
     If();
-    RamPtr(); I32(0); I32(32); op(0xFC); c.uleb(11); c.byte(0);  // memory.fill
+    RamPtr(); I32(s_ram_base); op(0x6A); I32(0); I32(32); op(0xFC); c.uleb(11); c.byte(0);  // memory.fill
     Else(); Fallback(o); fallback_ops--; End();
   }
   // dcbst / dcbi on plain RAM with the data cache not emulated do nothing
