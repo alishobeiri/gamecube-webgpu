@@ -13,6 +13,7 @@ enum PadInput
   PAD_DUP, PAD_DDOWN, PAD_DLEFT, PAD_DRIGHT,
   PAD_MUP, PAD_MDOWN, PAD_MLEFT, PAD_MRIGHT,
   PAD_CUP, PAD_CDOWN, PAD_CLEFT, PAD_CRIGHT,
+  PAD_LANALOG, PAD_RANALOG,  // analog trigger travel 0..1 (L/R above are the digital click)
   PAD_COUNT
 };
 
@@ -57,8 +58,10 @@ struct Shared
   volatile uint32_t ph_gpu;
   uint32_t dbg_mod_ptr, dbg_mod_len;  // 260/264: last translated module (debugging)
   uint32_t dbg_pc_ptr, dbg_ram_ptr;   // 268/272: address of the emulated pc / of emulated RAM (profiling)
+  // 276/280: controller 1 as Dolphin sees it (sticks x/y, c-stick x/y | triggers L/R, buttons)
+  uint32_t pad_seen_sticks, pad_seen_rest;
 };
-static_assert(sizeof(Shared) == 280);
+static_assert(sizeof(Shared) == 288);
 
 constexpr int CPU_CORE_WASM_TRANSLATOR = 6;  // our own CPU core id (see WasmJit.cpp)
 

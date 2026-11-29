@@ -15,6 +15,8 @@ function log(s) {
 }
 
 // ------------------------------------------------------------------ controller
+// Three sources feed controller port 1: the keyboard, the on-screen buttons and a game controller
+// (Gamepad API). Each source keeps its own values; the emulator gets the larger of them per input.
 const KEYS = {   // keyboard code -> pad input
   KeyX: 'A', KeyZ: 'B', KeyS: 'X', KeyA: 'Y', KeyD: 'Z', Enter: 'Start', KeyQ: 'L', KeyW: 'R',
   ArrowUp: 'MU', ArrowDown: 'MD', ArrowLeft: 'ML', ArrowRight: 'MR',
@@ -25,14 +27,20 @@ const LABELS = { A: 'A', B: 'B', X: 'X', Y: 'Y', Z: 'Z', Start: 'Start', L: 'L',
   MU: 'Stick ↑', MD: 'Stick ↓', ML: 'Stick ←', MR: 'Stick →', CU: 'C ↑', CD: 'C ↓', CL: 'C ←', CR: 'C →',
   DU: 'D-pad ↑', DD: 'D-pad ↓', DL: 'D-pad ←', DR: 'D-pad →' };
 const keyName = (code) => code.replace('Key', '').replace('Arrow', '').replace('Enter', '⏎');
-const padState = new Float32Array(S.PAD_INPUTS.length);
+const N = S.PAD_INPUTS.length;
+const idx = Object.fromEntries(S.PAD_INPUTS.map((n, i) => [n, i]));
+const fromKeys = new Float32Array(N), fromTouch = new Float32Array(N), fromPad = new Float32Array(N);
+const padState = new Float32Array(N);
 const padButtons = {};
-function setPad(name, v) {
-  const i = S.PAD_INPUTS.indexOf(name);
-  if (i < 0) return;
-  padState[i] = v;
-  padButtons[name]?.classList.toggle('on', v > 0);
+function commit() {
+  for (let i = 0; i < N; i++) padState[i] = Math.max(fromKeys[i], fromTouch[i], fromPad[i]);
+  for (const [n, b] of Object.entries(padButtons)) b.classList.toggle('on', padState[idx[n]] > 0.3);
   for (const inst of instances) inst.writePad();
+}
+function setTouch(name, v) {
+  fromTouch[idx[name]] = v;
+  if (name === 'L' || name === 'R') fromTouch[idx[name + 'A']] = v;  // a full press is full travel too
+  commit();
 }
 {
   const pad = $('pad');
@@ -45,16 +53,81 @@ function setPad(name, v) {
       const key = Object.keys(KEYS).find((k) => KEYS[k] === n);
       b.innerHTML = `${LABELS[n]}<small>${keyName(key)}</small>`;
       b.title = `${LABELS[n]} — keyboard: ${keyName(key)}`;
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); setPad(n, 1); });
-      const up = () => setPad(n, 0);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); setTouch(n, 1); });
+      const up = () => setTouch(n, 0);
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
       padButtons[n] = b; pad.appendChild(b);
     }
   }
 }
-addEventListener('keydown', (e) => { const n = KEYS[e.code]; if (n && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) setPad(n, 1); } });
-addEventListener('keyup', (e) => { const n = KEYS[e.code]; if (n) { e.preventDefault(); setPad(n, 0); } });
-addEventListener('blur', () => { for (const n of S.PAD_INPUTS) setPad(n, 0); });
+
+// Keyboard. Opposite directions: the key pressed last wins (no cancelling out), so quick turnarounds
+// work. Hold Shift for a half tilt of both sticks (walking, tilt attacks, precise aiming).
+const held = new Map();  // pad input -> time it was pressed
+let shift = false;
+function keyboardToPad() {
+  fromKeys.fill(0);
+  const amount = shift ? 0.5 : 1;
+  const axis = (neg, pos) => {
+    const a = held.get(neg), b = held.get(pos);
+    if (a === undefined && b === undefined) return;
+    if (b === undefined || (a !== undefined && a > b)) fromKeys[idx[neg]] = amount; else fromKeys[idx[pos]] = amount;
+  };
+  axis('ML', 'MR'); axis('MU', 'MD'); axis('CL', 'CR'); axis('CU', 'CD');
+  for (const n of held.keys()) {
+    if (/^[MC][UDLR]$/.test(n)) continue;
+    fromKeys[idx[n]] = 1;
+    if (n === 'L' || n === 'R') fromKeys[idx[n + 'A']] = 1;
+  }
+  commit();
+}
+addEventListener('keydown', (e) => {
+  if (e.key === 'Shift') { shift = true; keyboardToPad(); return; }
+  const n = KEYS[e.code];
+  if (n && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) { held.set(n, performance.now()); keyboardToPad(); } }
+});
+addEventListener('keyup', (e) => {
+  if (e.key === 'Shift') { shift = false; keyboardToPad(); return; }
+  const n = KEYS[e.code];
+  if (n) { e.preventDefault(); held.delete(n); keyboardToPad(); }
+});
+addEventListener('blur', () => { held.clear(); shift = false; fromTouch.fill(0); keyboardToPad(); });
+
+// Game controllers (standard mapping: Xbox / PlayStation / Switch Pro layout). Buttons by position:
+// bottom = A, left = B, right = X, top = Y; RB / LB = Z; LT / RT = analog L / R (click at 90 %);
+// Start / Options = Start; left stick = control stick; right stick = C-stick; D-pad = D-pad.
+const DEAD = 0.12;
+function stick(x, y, l, r, u, d) {
+  const m = Math.hypot(x, y);
+  if (m < DEAD) return;
+  const k = Math.min(1, (m - DEAD) / (1 - DEAD)) / m;  // radial dead zone, rescaled to full range
+  x *= k; y *= k;
+  fromPad[idx[l]] = Math.max(0, -x); fromPad[idx[r]] = Math.max(0, x);
+  fromPad[idx[u]] = Math.max(0, -y); fromPad[idx[d]] = Math.max(0, y);
+}
+let padName = '';
+function pollGamepads() {
+  const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected);
+  const name = gp ? gp.id.replace(/\s*\(.*\)\s*/g, ' ').trim() : '';
+  if (name !== padName) { padName = name; $('padinfo').textContent = name ? `Game controller: ${name}` : ''; }
+  if (!gp) { if (fromPad.some((v) => v)) { fromPad.fill(0); commit(); } return; }
+  const prev = fromPad.slice();
+  fromPad.fill(0);
+  const b = (i) => gp.buttons[i] ? gp.buttons[i].value : 0;
+  const on = (i) => (gp.buttons[i] && gp.buttons[i].pressed ? 1 : 0);
+  fromPad[idx.A] = on(0); fromPad[idx.B] = on(2); fromPad[idx.X] = on(1); fromPad[idx.Y] = on(3);
+  fromPad[idx.Z] = Math.max(on(4), on(5)); fromPad[idx.Start] = on(9);
+  fromPad[idx.LA] = b(6); fromPad[idx.RA] = b(7);
+  fromPad[idx.L] = b(6) > 0.9 ? 1 : 0; fromPad[idx.R] = b(7) > 0.9 ? 1 : 0;
+  fromPad[idx.DU] = on(12); fromPad[idx.DD] = on(13); fromPad[idx.DL] = on(14); fromPad[idx.DR] = on(15);
+  stick(gp.axes[0] || 0, gp.axes[1] || 0, 'ML', 'MR', 'MU', 'MD');
+  stick(gp.axes[2] || 0, gp.axes[3] || 0, 'CL', 'CR', 'CU', 'CD');
+  for (let i = 0; i < N; i++) if (fromPad[i] !== prev[i]) { commit(); break; }
+}
+// Poll often (not only per animation frame) so input is not tied to the page's refresh rate.
+setInterval(pollGamepads, 4);
+addEventListener('gamepadconnected', pollGamepads);
+addEventListener('gamepaddisconnected', pollGamepads);
 
 // ------------------------------------------------------------------ emulator instance
 const instances = [];

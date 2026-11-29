@@ -13,7 +13,7 @@ namespace
 {
 const char* const s_names[gcw::PAD_COUNT] = {"A",  "B",  "X",  "Y",  "Z",  "Start", "L",
                                              "R",  "DU", "DD", "DL", "DR", "MU",    "MD",
-                                             "ML", "MR", "CU", "CD", "CL", "CR"};
+                                             "ML", "MR", "CU", "CD", "CL", "CR", "LA", "RA"};
 
 class WebPad final : public ciface::Core::Device
 {

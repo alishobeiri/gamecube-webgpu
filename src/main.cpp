@@ -30,6 +30,7 @@
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
 #include "Core/HW/GCPad.h"
+#include "InputCommon/GCPadStatus.h"
 #include "Core/HW/SystemTimers.h"
 #include "Core/HW/GCPadEmu.h"
 #include "InputCommon/ControllerEmu/ControlGroup/ControlGroup.h"
@@ -229,7 +230,7 @@ void ApplyPadMapping()
       {PadGroup::DPad, "Up", "DU"},         {PadGroup::DPad, "Down", "DD"},
       {PadGroup::DPad, "Left", "DL"},       {PadGroup::DPad, "Right", "DR"},
       {PadGroup::Triggers, "L", "L"},       {PadGroup::Triggers, "R", "R"},
-      {PadGroup::Triggers, "L-Analog", "L"}, {PadGroup::Triggers, "R-Analog", "R"},
+      {PadGroup::Triggers, "L-Analog", "LA"}, {PadGroup::Triggers, "R-Analog", "RA"},
   };
   bool changed = false;
   for (const Bind& bind : binds)
@@ -385,6 +386,11 @@ int main()
       g_shared.vps = none ? 0 : static_cast<float>(system.GetPerfMetrics().GetVPS());
       g_shared.speed = none ? 0 : static_cast<float>(system.GetPerfMetrics().GetSpeed());
       ApplyPadMapping();
+      {
+        const GCPadStatus ps = Pad::GetStatus(0);  // what the console will read (shown on the page)
+        g_shared.pad_seen_sticks = ps.stickX | (ps.stickY << 8) | (ps.substickX << 16) | (static_cast<u32>(ps.substickY) << 24);
+        g_shared.pad_seen_rest = ps.triggerLeft | (ps.triggerRight << 8) | (static_cast<u32>(ps.button) << 16);
+      }
       if (!none && Core::GetState(system) == Core::State::Running)
         g_shared.emu_seconds = static_cast<double>(system.GetCoreTiming().GetTicks()) /
                                system.GetSystemTimers().GetTicksPerSecond();

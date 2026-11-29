@@ -35,7 +35,11 @@ headers that WebAssembly threads need. Open
 
 On the page: drop a `.dol`, `.elf`, `.iso`, `.gcm` or `.rvz` file (or use "Open file…"), or press
 "Built-in test scene". Keyboard: X=A, Z=B, S=X, A=Y, D=Z, Enter=Start, Q/W=L/R, arrows = control
-stick, IJKL = C-stick, TFGH = D-pad; every pad button is also clickable on the page.
+stick, IJKL = C-stick, TFGH = D-pad; hold Shift for a half tilt of both sticks (walk, tilt
+attacks); for opposite directions the key pressed last wins. Every pad button is also clickable.
+A game controller (Gamepad API, standard mapping) works too: buttons by position (bottom A, left B,
+right X, top Y), LB/RB = Z, analog triggers = analog L/R with the click at 90 % travel, left
+stick = control stick, right stick = C-stick, 12 % radial dead zone; polled every 4 ms.
 URL options for testing: `?demo`, `?bench`, `renderer=webgpu|software|compare|none`,
 `cpu=0|5|6`, `ir=1..4`, `uncap`, `dual`.
 
