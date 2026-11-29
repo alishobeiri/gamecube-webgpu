@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include <emscripten.h>
@@ -103,7 +104,8 @@ struct Block
 
 constexpr u32 HOT_THRESHOLD = 24;   // runs before a block is queued for translation
 constexpr size_t BATCH_BLOCKS = 32; // translate at once when this many are waiting
-constexpr u32 BATCH_SLICES = 12;    // ... or when the oldest has waited this many time slices
+constexpr u32 BATCH_SLICES = 12;
+constexpr size_t MAX_REGION = 4;    // blocks per region function    // ... or when the oldest has waited this many time slices
 
 PowerPC::PowerPCState* s_ppc;
 Interpreter* s_interp;
@@ -122,7 +124,7 @@ u32 s_ram_limit;  // RAM size minus 8, so an 8-byte access cannot run past the e
 // tail-call it while the time slice lasts, instead of returning to C++ for every block.
 bool s_chain = true;  // switched off if the browser rejects tail calls
 u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback variant)
-bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true;
+bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true, s_regions = false;
 }  // namespace
 
 // ---- helpers the generated WebAssembly imports (plain C names, kept alive for the page) ----------
@@ -148,11 +150,16 @@ EMSCRIPTEN_KEEPALIVE void gcw_j_gp16(u32 v) { s_system->GetGPFifo().Write16(stat
 EMSCRIPTEN_KEEPALIVE void gcw_j_gp32(u32 v) { s_system->GetGPFifo().Write32(v); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_gp64(u64 v) { s_system->GetGPFifo().Write64(v); }
 // hardware registers (0xCC00xxxx with the standard mapping) straight to Dolphin's MMIO handlers
-EMSCRIPTEN_KEEPALIVE u32 gcw_j_io_r16(u32 a) { return s_system->GetMemory().GetMMIOMapping()->Read<u16>(*s_system, a & 0x0FFFFFFF); }
-EMSCRIPTEN_KEEPALIVE u32 gcw_j_io_r32(u32 a) { return s_system->GetMemory().GetMMIOMapping()->Read<u32>(*s_system, a & 0x0FFFFFFF); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_io_w16(u32 v, u32 a) { s_system->GetMemory().GetMMIOMapping()->Write<u16>(*s_system, a & 0x0FFFFFFF, static_cast<u16>(v)); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_io_w32(u32 v, u32 a) { s_system->GetMemory().GetMMIOMapping()->Write<u32>(*s_system, a & 0x0FFFFFFF, v); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_gpcheck() { s_system->GetGPFifo().FastCheckGatherPipe(); }
+EMSCRIPTEN_KEEPALIVE u32 gcw_j_io_r16(u32 a) { gcw::g_shared.ph_cpu = 5; struct B { ~B() { gcw::g_shared.ph_cpu = 1; } } b; return s_system->GetMemory().GetMMIOMapping()->Read<u16>(*s_system, a & 0x0FFFFFFF); }
+EMSCRIPTEN_KEEPALIVE u32 gcw_j_io_r32(u32 a) { gcw::g_shared.ph_cpu = 5; struct B { ~B() { gcw::g_shared.ph_cpu = 1; } } b; return s_system->GetMemory().GetMMIOMapping()->Read<u32>(*s_system, a & 0x0FFFFFFF); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_io_w16(u32 v, u32 a) { gcw::g_shared.ph_cpu = 5; struct B { ~B() { gcw::g_shared.ph_cpu = 1; } } b; s_system->GetMemory().GetMMIOMapping()->Write<u16>(*s_system, a & 0x0FFFFFFF, static_cast<u16>(v)); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_io_w32(u32 v, u32 a) { gcw::g_shared.ph_cpu = 5; struct B { ~B() { gcw::g_shared.ph_cpu = 1; } } b; s_system->GetMemory().GetMMIOMapping()->Write<u32>(*s_system, a & 0x0FFFFFFF, v); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_gpcheck()
+{
+  gcw::g_shared.ph_cpu = 6;  // profiling: FIFO hand-over (shown as "translating" slot 6 -> renamed on the page)
+  s_system->GetGPFifo().FastCheckGatherPipe();
+  gcw::g_shared.ph_cpu = 1;
+}
 EMSCRIPTEN_KEEPALIVE void gcw_j_checkexc() { s_power_pc->CheckExceptions(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_idle() { s_core_timing->Idle(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_perf(u32 cycles, u32 nls, u32 nfp)
@@ -252,7 +259,8 @@ enum { T0 = 1, T1 = 2, T2 = 3, T3 = 4, L0 = 5, L1 = 6, D0 = 7, D1 = 8, D2 = 9, M
        RL = 13,      // 13..44: the 32 GPRs, cached in locals for the whole block
        CONT = 45,    // block end: 1 while time is left and no exception is pending
        FL = 46,      // 46..109: FPRs ps0/ps1 cached as f64 locals (FL + 2*r + slot)
-       CRL = 110 };  // 110..117: CR fields (Dolphin's 64-bit format) cached as i64 locals
+       CRL = 110,    // 110..117: CR fields (Dolphin's 64-bit format) cached as i64 locals
+       IDX = 118 };  // region functions: which member block runs next
 // Imported helper function indices (order of the import section).
 enum { FN_INTERP, FN_R8, FN_R16, FN_R32, FN_W8, FN_W16, FN_W32, FN_CHECKEXC, FN_IDLE, FN_PERF, FN_R64, FN_W64, FN_GP8, FN_GP16, FN_GP32, FN_GP64,
        FN_IO_R16, FN_IO_R32, FN_IO_W16, FN_IO_W32, FN_GPCHECK, FN_COUNT };
@@ -1128,8 +1136,11 @@ public:
   // pc in T0: when time is left and nothing is pending, tail-call the next block if it exists
   void Chain()
   {
+    get(CONT); op(0x45);
+    If(); A(addr(&gcw::g_shared.chain_stats[0])); A(addr(&gcw::g_shared.chain_stats[0])); ld32(); I32(1); op(0x6A); st32(); End();
     get(CONT);
     If();
+    A(addr(&gcw::g_shared.chain_stats[1])); A(addr(&gcw::g_shared.chain_stats[1])); ld32(); I32(1); op(0x6A); st32();  // attempts
     get(T0); I32(2); op(0x76); I32(JitBaseBlockCache::FAST_BLOCK_MAP_FALLBACK_MASK); op(0x71); I32(2); op(0x74);
     I32(s_fast_map); op(0x6A); ld32(); tee(M0);
     If();
@@ -1153,14 +1164,30 @@ public:
     // a block that jumps back to its own start keeps running while the time slice lasts
     A(addr(&s_ppc->downcount)); ld32(); I32(0); op(0x4A);
     A(addr(&s_ppc->Exceptions)); ld32(); op(0x45); op(0x71); set(CONT);
-    get(T0); I32(blk.start); op(0x46); get(CONT); op(0x71);
-    if (lazy)
+    if (region.size() > 1)
     {
-      If(); Flush(); op(0x0C); c.uleb(depth + 1); End();  // registers are reloaded on the way round
+      // next block inside this function: jump there directly (registers stay in locals)
+      u32 succ[2]; int ns = 0;
+      Successors(o, succ, ns);
+      for (int k = 0; k < ns; k++)
+        for (const Member& m : region)
+          if (m.start == succ[k])
+          {
+            get(T0); I32(m.start); op(0x46); get(CONT); op(0x71);
+            If(); I32(m.idx); set(IDX); op(0x0C); c.uleb(depth + loop_off + 1); End();
+          }
     }
     else
     {
-      op(0x0D); c.uleb(depth);  // br_if loop (registers stay in locals)
+      get(T0); I32(blk.start); op(0x46); get(CONT); op(0x71);
+      if (lazy)
+      {
+        If(); Flush(); op(0x0C); c.uleb(depth + 1); End();  // registers are reloaded on the way round
+      }
+      else
+      {
+        op(0x0D); c.uleb(depth);  // br_if loop (registers stay in locals)
+      }
     }
     Flush();
     if (s_chain) Chain();
@@ -1194,6 +1221,25 @@ public:
     pass2 = true;
     Body(blk);
   }
+  void Region(const std::vector<const Block*>& blocks)
+  {
+    const u32 save_inline = inline_ops, save_fallback = fallback_ops;
+    lazy = false;
+    pass2 = false;
+    std::memset(used, 0, sizeof(used)); std::memset(dirty, 0, sizeof(dirty));
+    std::memset(f_used, 0, sizeof(f_used)); std::memset(f_dirty, 0, sizeof(f_dirty));
+    std::memset(fused, 0, sizeof(fused)); std::memset(fdirty, 0, sizeof(fdirty));
+    std::memset(ff_used, 0, sizeof(ff_used)); std::memset(ff_dirty, 0, sizeof(ff_dirty));
+    std::memset(cused, 0, sizeof(cused)); std::memset(cdirty, 0, sizeof(cdirty));
+    std::memset(fc_used, 0, sizeof(fc_used)); std::memset(fc_dirty, 0, sizeof(fc_dirty));
+    RegionBody(blocks);
+    inline_ops = save_inline; fallback_ops = save_fallback;
+    std::memcpy(f_used, used, sizeof(used)); std::memcpy(f_dirty, dirty, sizeof(dirty));
+    std::memcpy(ff_used, fused, sizeof(fused)); std::memcpy(ff_dirty, fdirty, sizeof(fdirty));
+    std::memcpy(fc_used, cused, sizeof(cused)); std::memcpy(fc_dirty, cdirty, sizeof(cdirty));
+    pass2 = true;
+    RegionBody(blocks);
+  }
   // lazy mode: load the registers whose first use is the current instruction
   void PreLoad()
   {
@@ -1221,15 +1267,73 @@ public:
     return false;
   }
 
+  void Locals()
+  {
+    // locals: 4 x i32, 2 x i64, 3 x f64, 3 x i32 (memory / chaining scratch), 33 x i32 (GPRs, CONT),
+    // 64 x f64 (FPRs), 8 x i64 (CR fields), 1 x i32 (region block index)
+    c.uleb(8); c.uleb(4); c.byte(0x7F); c.uleb(2); c.byte(0x7E); c.uleb(3); c.byte(0x7C); c.uleb(3); c.byte(0x7F);
+    c.uleb(33); c.byte(0x7F); c.uleb(64); c.byte(0x7C); c.uleb(8); c.byte(0x7E); c.uleb(1); c.byte(0x7F);
+  }
   void Body(const Block& blk)
   {
     c.b.clear();
-    // locals: 4 x i32, 2 x i64, 3 x f64, 3 x i32 (memory / chaining scratch), 33 x i32 (GPRs, CONT)
-    c.uleb(7); c.uleb(4); c.byte(0x7F); c.uleb(2); c.byte(0x7E); c.uleb(3); c.byte(0x7C); c.uleb(3); c.byte(0x7F);
-    c.uleb(33); c.byte(0x7F); c.uleb(64); c.byte(0x7C); c.uleb(8); c.byte(0x7E);
+    Locals();
     cur_op = 0;
     if (!lazy) Reload();
+    region.clear();
+    region.push_back({blk.start, 0});
+    loop_off = 0;
     op(0x03); op(0x40);  // loop
+    BodyOps(blk);
+    End();  // loop
+    End();  // function
+  }
+  // ---- regions: several blocks in one function, connected by jumps inside it ----
+  struct Member { u32 start, idx; };
+  std::vector<Member> region;  // blocks of the function being generated (one entry for a plain block)
+  u32 loop_off = 0;            // extra nesting between the current block's code and the dispatch loop
+  void RegionBody(const std::vector<const Block*>& blocks)
+  {
+    c.b.clear();
+    Locals();
+    cur_op = 0;
+    Reload();
+    region.clear();
+    for (u32 k = 0; k < blocks.size(); k++) region.push_back({blocks[k]->start, k});
+    const u32 n = static_cast<u32>(blocks.size());
+    I32(0); set(IDX);
+    op(0x03); op(0x40);                           // loop: dispatch
+    for (u32 k = 0; k < n; k++) { op(0x02); op(0x40); }  // one block label per member
+    get(IDX); op(0x0E); c.uleb(n);                // br_table: member k -> end of label k
+    for (u32 k = 0; k < n; k++) c.uleb(k);
+    c.uleb(n - 1);
+    for (u32 k = 0; k < n; k++)
+    {
+      End();                     // code of member k follows the end of its label
+      loop_off = n - 1 - k;      // labels still open around it
+      BodyOps(*blocks[k]);
+      op(0x00);                  // unreachable: every member ends in an exit
+    }
+    End();  // loop
+    End();  // function
+  }
+  // static successors of an exit after op o: where npc can point when it is not computed
+  static void Successors(const Op& o, u32* out, int& n)
+  {
+    n = 0;
+    const u32 inst = o.inst, opcd = inst >> 26;
+    if (o.flags & F_BROKEN) { out[n++] = o.pc; return; }
+    if (opcd == 18) { out[n++] = (static_cast<u32>(static_cast<s32>(inst << 6) >> 6) & ~3u) + ((inst & 2) ? 0 : o.pc); return; }
+    if (opcd == 16)
+    {
+      out[n++] = static_cast<u32>(static_cast<s32>(static_cast<s16>(inst & 0xFFFC))) + ((inst & 2) ? 0 : o.pc);
+      if (!(o.flags & F_CONDEXIT)) out[n++] = o.pc + 4;
+      return;
+    }
+    out[n++] = o.pc + 4;  // conditional bclr/bcctr falling through, mtmsr, sc, ...
+  }
+  void BodyOps(const Block& blk)
+  {
     for (u32 i = 0; i < blk.nops; i++)
     {
       const Op& o = blk.ops[i];
@@ -1277,8 +1381,6 @@ public:
         break;
       }
     }
-    End();  // loop
-    End();  // function
   }
 };
 
@@ -1333,6 +1435,7 @@ public:
     s_fast_psq = !(gcw::g_shared.jit_off & 4);
     s_cache_cr = !(gcw::g_shared.jit_off & 8);
     s_lazy_regs = !(gcw::g_shared.jit_off & 16);
+    s_regions = (gcw::g_shared.jit_off & 32) != 0;  // experimental, off by default: ?jitoff=32 turns it ON
     m_reset_table = true;
     gcw::g_shared.jit_blocks = 0;
     gcw::g_shared.jit_modules = 0;
@@ -1409,8 +1512,66 @@ public:
       return;
     if (blk->state == 1)
       std::erase(m_pending, blk);
+    // a region function that contains this block's code is stale now: send its entry block back to
+    // tier 0 (it is translated again when it gets hot)
+    if (auto it = m_users.find(blk); it != m_users.end())
+    {
+      const std::vector<Block*> entries = it->second;
+      for (Block* e : entries)
+        if (e != blk) Demote(e);
+      m_users.erase(blk);
+    }
+    ForgetRegion(blk);
     m_dead.push_back(blk);
   }
+  void ForgetRegion(Block* entry)
+  {
+    auto it = m_members.find(entry);
+    if (it == m_members.end()) return;
+    for (Block* m : it->second)
+      if (auto u = m_users.find(m); u != m_users.end()) std::erase(u->second, entry);
+    m_members.erase(it);
+  }
+  void Demote(Block* e)
+  {
+    ForgetRegion(e);
+    if (e->table_index >= 0) { m_release.push_back(e->table_index); e->table_index = -1; }
+    e->fn = &RunInterpreted;
+    e->state = 0;
+    e->hits = 0;
+  }
+  // Region: the block plus blocks reachable through known jumps that already exist (breadth first)
+  std::vector<Block*> BuildRegion(Block* entry)
+  {
+    std::vector<Block*> out{entry};
+    if (!s_regions) return out;
+    for (size_t q = 0; q < out.size() && out.size() < MAX_REGION; q++)
+    {
+      const Block* b = out[q];
+      for (u32 i = 0; i < b->nops && out.size() < MAX_REGION; i++)
+      {
+        const Op& o = b->ops[i];
+        if (!(o.flags & (F_END | F_BROKEN | F_CONDEXIT))) continue;
+        u32 succ[2]; int ns = 0;
+        Gen::Successors(o, succ, ns);
+        for (int k = 0; k < ns && out.size() < MAX_REGION; k++)
+        {
+          JitBlock* jb = m_block_cache.GetBlockFromStartAddress(succ[k], m_ppc_state.feature_flags);
+          if (!jb) continue;
+          Block* nb = reinterpret_cast<Block*>(jb->normalEntry);
+          if (!nb || nb->state == 3 || nb->hits < HOT_THRESHOLD / 2 && nb->state == 0 ||
+              std::find(out.begin(), out.end(), nb) != out.end()) continue;
+          bool hle = false;
+          for (u32 j = 0; j < nb->nops; j++) hle |= (nb->ops[j].flags & F_HLE) != 0;
+          if (!hle) out.push_back(nb);
+        }
+      }
+    }
+    return out;
+  }
+  std::unordered_map<Block*, std::vector<Block*>> m_members;  // region entry -> blocks in its function
+  std::unordered_map<Block*, std::vector<Block*>> m_users;    // block -> region entries containing it
+  std::vector<int> m_release;                                  // table slots of demoted region functions
   void Queue(Block* blk)
   {
     blk->state = 1;
@@ -1635,9 +1796,28 @@ private:
     Gen gen;
     W code;  // code section body
     code.uleb(batch.size());
-    for (Block* blk : batch)
+    std::vector<std::vector<Block*>> regions(batch.size());
+    for (size_t bi = 0; bi < batch.size(); bi++)
     {
-      gen.Function(*blk);
+      Block* blk = batch[bi];
+      regions[bi] = BuildRegion(blk);
+      if (regions[bi].size() > 1)
+      {
+        std::vector<const Block*> members(regions[bi].begin(), regions[bi].end());
+        gen.Region(members);
+      }
+      else
+      {
+        gen.Function(*blk);
+      }
+      if (gcw::g_shared.dump_pc && blk->start == gcw::g_shared.dump_pc)  // debugging aid
+      {
+        static std::vector<u8> s_dump;
+        s_dump = gen.c.b;
+        gcw::g_shared.dbg_mod_ptr = static_cast<u32>(reinterpret_cast<uintptr_t>(s_dump.data()));
+        gcw::g_shared.dbg_mod_len = static_cast<u32>(s_dump.size());
+        gcw::g_shared.dump_pc = 0;
+      }
       code.uleb(gen.c.b.size());
       code.append(gen.c);
     }
@@ -1722,6 +1902,11 @@ private:
       }
       blk->table_index = indices[i];
       blk->state = 2;
+      if (regions[i].size() > 1)  // remember which blocks this function contains, for invalidation
+      {
+        m_members[blk] = regions[i];
+        for (Block* m : regions[i]) m_users[m].push_back(blk);
+      }
       blk->fn = reinterpret_cast<BlockFn>(static_cast<uintptr_t>(indices[i]));
     }
     if (ok)
@@ -1739,6 +1924,8 @@ private:
 
   void ReapDead()
   {
+    for (int idx : m_release) gcw_jit_release(idx);
+    m_release.clear();
     for (Block* blk : m_dead)
     {
       if (blk->table_index >= 0)
@@ -1755,6 +1942,9 @@ private:
       std::free(blk);
     m_dead.clear();
     m_pending.clear();
+    m_members.clear();
+    m_users.clear();
+    m_release.clear();
   }
 
   WasmBlockCache m_block_cache;

@@ -146,6 +146,7 @@ class Instance {
     this.worker.onerror = (e) => log(`[${label}] worker error: ${e.message}`);
   }
   onMessage(m) {
+    if (m.t === 'fsdata') { const r = this.fsWait?.[m.id]; if (r) { delete this.fsWait[m.id]; r(m.data); } return; }
     if (m.t === 'log') { if (!/^\s*$/.test(m.s)) log(`[${this.label}] ${m.s}`); }
     else if (m.t === 'fatal') { log(`[${this.label}] FATAL ${m.s}`); $('info').textContent = 'The emulator core failed to start: ' + m.s; }
     else if (m.t === 'memory') {
@@ -162,6 +163,11 @@ class Instance {
   }
   maybeReady() { if (this.heap && this.coreReady && !this.ready) { this.ready = true; this._res(); } }
   cmd(text) { this.worker.postMessage({ t: 'cmd', text }); }
+  // testing: read / write a file in the emulator's in-memory file system (save states)
+  fs(t, path, data) {
+    const id = (this.fsId = (this.fsId || 0) + 1);
+    return new Promise((res) => { (this.fsWait ||= {})[id] = res; this.worker.postMessage({ t, id, path, data }); });
+  }
   writePad() { if (this.ready) this.f32.set(padState, (this.shared + S.PAD) >> 2); }
   boot(file, name) {
     this.cmd('set backend ' + ({ webgpu: 'WebGPU', software: 'Software Renderer', none: 'Null' })[this.backend]);

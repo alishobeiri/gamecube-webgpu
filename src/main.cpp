@@ -39,6 +39,7 @@
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "Core/Host.h"
 #include "Core/PowerPC/PowerPC.h"
+#include "Core/State.h"
 #include "Core/System.h"
 #include "UICommon/UICommon.h"
 #include "VideoCommon/PerformanceMetrics.h"
@@ -305,6 +306,10 @@ void HandleCommand(const std::string& cmd)
     Boot(cmd.substr(5));
   else if (cmd == "stop")
     StopCore();
+  else if (cmd.rfind("savestate ", 0) == 0)  // testing: save / load the whole emulator state to a file
+    State::SaveAs(Core::System::GetInstance(), cmd.substr(10));
+  else if (cmd.rfind("loadstate ", 0) == 0)
+    State::LoadAs(Core::System::GetInstance(), cmd.substr(10));
   else if (cmd.rfind("set ", 0) == 0)
   {
     const size_t sp = cmd.find(' ', 4);

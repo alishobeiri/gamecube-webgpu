@@ -135,6 +135,13 @@ to Dolphin's gather pipe buffer directly from generated code; and in blocks that
 to their own start, registers are loaded just before their first use and exits write back only what
 has been written so far (`?jitoff=16` turns that off).
 
+Fourth round: a repeatable benchmark (Dolphin save states replayed in the page; see `savestate` /
+`loadstate` host commands) on a four-player brawl on Princess Peach's Castle: about 72–80 %. An
+experimental region compiler (several blocks per WebAssembly function, joined by a `br_table`
+dispatch) is included but off by default (`?jitoff=32` turns it on): it was correct but not faster,
+because exits from a region must write back every register any member may change. Batching FIFO
+hand-overs and following more calls per block were also measured and gave no gain.
+
 The CPU benchmark (`gxbench.dol`, no picture) went from 57 % to 85 % with the new translator features
 in the same session. The remaining time in matches is mostly outside the translated game code
 (Dolphin's graphics command processing and our WebGPU command stream), not the interpreter.

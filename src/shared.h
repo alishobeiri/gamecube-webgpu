@@ -60,8 +60,10 @@ struct Shared
   uint32_t dbg_pc_ptr, dbg_ram_ptr;   // 268/272: address of the emulated pc / of emulated RAM (profiling)
   // 276/280: controller 1 as Dolphin sees it (sticks x/y, c-stick x/y | triggers L/R, buttons)
   uint32_t pad_seen_sticks, pad_seen_rest;
+  uint32_t chain_stats[2];  // 284/288 (profiling): block ends that returned to C++ because time ran out / the lookup missed
+  uint32_t dump_pc;         // 292 (debugging): when the block starting here is translated, its function goes to dbg_mod_ptr/len
 };
-static_assert(sizeof(Shared) == 288);
+static_assert(sizeof(Shared) == 296);
 
 constexpr int CPU_CORE_WASM_TRANSLATOR = 6;  // our own CPU core id (see WasmJit.cpp)
 
