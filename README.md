@@ -184,6 +184,13 @@ time slice anyway): returns to C++ went from ~905,000/s to ~32,000/s (+1-2 point
 Measured and not kept: deeper call following in the analyser (2/4/8: same), skipping the FIFO
 high-watermark early exit (same).
 
+Ninth round, Super Mario Strikers. It reads and writes memory through addresses outside the usual
+0x80000000 RAM window (Dolphin's fake VMEM at 0x7E000000 and its own BAT mappings), ~10 million
+accesses per second, each of which went through a C++ call. Loads and stores that miss the RAM
+window now translate the address through Dolphin's data BAT table in generated code and use RAM,
+fake VMEM or the locked L1 cache (0xE0000000) directly (`?jitoff=32768` / `16384` turn these off).
+Slow accesses 10 M/s -> 0; in a match the CPU thread went from ~9 % spare to ~40 % spare (60 fps).
+
 ## What does not work / is missing
 
 - No GPU read-back: EFB peeks/pokes, EFB copies to RAM and bounding box are not supported, so

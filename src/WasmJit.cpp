@@ -123,7 +123,10 @@ WasmJit* s_jit;
 // goes through the MMU helpers.
 u32 s_ram_base;   // address of emulated RAM in WebAssembly memory
 u32 s_ram_limit;  // RAM size minus 8, so an 8-byte access cannot run past the end
-u32 s_ram_mask;   // RAM allocation (a power of two) minus 1
+u32 s_ram_mask;
+u32 s_l1_base, s_l1_size;
+u32 s_dbat, s_vmem_base, s_vmem_mask;  // Dolphin's data BAT table and fake-VMEM area (0x7E000000)
+bool s_fast_bat = true;  // translate other addresses through the BAT table in generated code  // the locked L1 cache (games use it at 0xE0000000 as fast scratch memory)   // RAM allocation (a power of two) minus 1
 bool s_direct_abi = true;
 // Block chaining: at the end of a block, look up the next block in Dolphin's fast block map and
 // tail-call it while the time slice lasts, instead of returning to C++ for every block.
@@ -132,7 +135,8 @@ u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback
 bool s_chain_stats = false;
 bool s_prof_names = false;
 bool s_chain_ext = true;
-bool s_region_lazy = true;  // region members load registers lazily, like plain blocks (?jitoff=8192: off)  // keep chaining while an external/decrementer interrupt waits (?jitoff=4096: off)  // ?jitoff=512 (profiling): name functions after their block, log blocks to /blocks.txt  // count chain misses (?jitoff=256); off: the counters share a cache line with the GPU thread
+bool s_region_lazy = true;
+bool s_fast_l1 = true;  // direct access to the locked cache at 0xE0000000 (?jitoff=16384: off)  // region members load registers lazily, like plain blocks (?jitoff=8192: off)  // keep chaining while an external/decrementer interrupt waits (?jitoff=4096: off)  // ?jitoff=512 (profiling): name functions after their block, log blocks to /blocks.txt  // count chain misses (?jitoff=256); off: the counters share a cache line with the GPU thread
 u32 s_gp_batch = 256;  // gather pipe bytes collected before the FIFO hand-over (?jitoff=128: 32)
 bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true, s_regions = true;
 }  // namespace
@@ -433,6 +437,41 @@ public:
   // RAM accesses: the base of emulated RAM goes into the load/store offset immediate (memb)
   void RamPtr() { get(M0); }
   void memb(u8 o, u8 align) { op(o); c.uleb(align); c.uleb(s_ram_base); }
+  // locked cache: 0xE0000000 + n with the whole access inside it (MMU.cpp does the same check)
+  bool UseL1() const { return s_l1_size != 0 && s_fast_l1; }
+  void L1Check(u32 size) { get(T0); I32(0xE0000000u); op(0x6B); I32(s_l1_size - size + 1); op(0x49); }
+  void L1Ptr() { get(T0); I32(0x0FFFFFFF); op(0x71); }
+  void meml(u8 o, u8 align) { op(o); c.uleb(align); c.uleb(s_l1_base); }
+  // Other addresses (games that map memory with their own BATs, or Dolphin's fake VMEM at
+  // 0x7E000000): translate like MMU.cpp does, M0 = host pointer for a `size`-byte access, or 0
+  bool UseMap() const { return s_fast_bat; }
+  void MapPtr(u32 size)
+  {
+    A(addr(&s_ppc->msr)); ld32(); I32(1u << 4); op(0x71);  // MSR.DR
+    op(0x04); op(0x7F);
+    get(T0); I32(PowerPC::BAT_INDEX_SHIFT); op(0x76); I32(2); op(0x74); I32(s_dbat); op(0x6A); ld32(); tee(M0);
+    I32(PowerPC::BAT_MAPPED_BIT | PowerPC::BAT_PHYSICAL_BIT); op(0x71); I32(PowerPC::BAT_MAPPED_BIT | PowerPC::BAT_PHYSICAL_BIT); op(0x46);
+    op(0x04); op(0x7F);
+    get(M0); I32(PowerPC::BAT_RESULT_MASK); op(0x71); get(T0); I32(PowerPC::BAT_PAGE_SIZE - 1); op(0x71); op(0x72);
+    Else(); I32(0xFFFFFFFFu); End();
+    Else(); get(T0); End();
+    set(M0);  // physical address (or all ones)
+    get(M0); I32(s_ram_limit); op(0x49);
+    op(0x04); op(0x7F);
+    get(M0); I32(s_ram_base); op(0x6A);
+    Else();
+    if (s_vmem_base)
+    {
+      get(M0); I32(0xFE000000u); op(0x71); I32(0x7E000000u); op(0x46);
+      get(M0); I32(s_vmem_mask); op(0x71); I32(s_vmem_mask - size + 1); op(0x49); op(0x71);
+      op(0x04); op(0x7F);
+      get(M0); I32(s_vmem_mask); op(0x71); I32(s_vmem_base); op(0x6A);
+      Else(); I32(0); End();
+    }
+    else I32(0);
+    End();
+    set(M0);
+  }
   void Bswap32()  // i32 on stack -> byte-swapped
   {
     set(M2);
@@ -462,6 +501,24 @@ public:
     else if (kind == 3) { memb(0x28, 0); Bswap32(); }
     else { memb(0x2F, 0); Bswap16(); }
     Else();
+    if (UseL1())
+    {
+      L1Check(kind == 0 ? 1 : kind == 3 ? 4 : 2); op(0x04); op(0x7F);
+      L1Ptr();
+      if (kind == 0) meml(0x2D, 0);
+      else if (kind == 3) { meml(0x28, 0); Bswap32(); }
+      else { meml(0x2F, 0); Bswap16(); }
+      Else();
+    }
+    if (UseMap())
+    {
+      MapPtr(kind == 0 ? 1 : kind == 3 ? 4 : 2); get(M0); op(0x04); op(0x7F);
+      get(M0);
+      if (kind == 0) mem(0x2D, 0);
+      else if (kind == 3) { mem(0x28, 0); Bswap32(); }
+      else { mem(0x2F, 0); Bswap16(); }
+      Else();
+    }
     if (kind == 0) { get(T0); call(FN_R8); }
     else
     {
@@ -469,6 +526,8 @@ public:
       get(T0); call(kind == 3 ? FN_IO_R32 : FN_IO_R16);
       Else(); get(T0); call(kind == 3 ? FN_R32 : FN_R16); End();
     }
+    if (UseMap()) End();
+    if (UseL1()) End();
     End();
   }
   void Read64()  // pushes i64
@@ -483,7 +542,25 @@ public:
     RamCheck(); op(0x04); op(0x7E);
     RamPtr(); memb(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
     RamPtr(); I32(4); op(0x6A); memb(0x28, 0); Bswap32(); op(0xAD); op(0x84);
-    Else(); get(T0); call(FN_R64); End();
+    Else();
+    if (UseL1())
+    {
+      L1Check(8); op(0x04); op(0x7E);
+      L1Ptr(); meml(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
+      L1Ptr(); I32(4); op(0x6A); meml(0x28, 0); Bswap32(); op(0xAD); op(0x84);
+      Else();
+    }
+    if (UseMap())
+    {
+      MapPtr(8); get(M0); op(0x04); op(0x7E);
+      get(M0); mem(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
+      get(M0); I32(4); op(0x6A); mem(0x28, 0); Bswap32(); op(0xAD); op(0x84);
+      Else();
+    }
+    get(T0); call(FN_R64);
+    if (UseMap()) End();
+    if (UseL1()) End();
+    End();
   }
   // value in local `v` (i32), kind: 0 u8, 1 u16, 3 u32
   void Write(int kind, int v)
@@ -503,15 +580,35 @@ public:
     else if (kind == 3) { Bswap32(); memb(0x36, 0); }
     else { I32(0xFFFF); op(0x71); Bswap16(); memb(0x3B, 0); }
     Else();
+    if (UseL1())
+    {
+      L1Check(kind == 0 ? 1 : kind == 3 ? 4 : 2); If();
+      L1Ptr(); get(v);
+      if (kind == 0) meml(0x3A, 0);
+      else if (kind == 3) { Bswap32(); meml(0x36, 0); }
+      else { I32(0xFFFF); op(0x71); Bswap16(); meml(0x3B, 0); }
+      Else();
+    }
     GatherPipeCheck(); If(); GpWrite(kind, v);
     Else();
+    if (UseMap())
+    {
+      MapPtr(kind == 0 ? 1 : kind == 3 ? 4 : 2); get(M0); If();
+      get(M0); get(v);
+      if (kind == 0) mem(0x3A, 0);
+      else if (kind == 3) { Bswap32(); mem(0x36, 0); }
+      else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
+      Else();
+    }
     if (kind == 0) { get(v); get(T0); call(FN_W8); }
     else
     {
       IoCheck(); If(); get(v); get(T0); call(kind == 3 ? FN_IO_W32 : FN_IO_W16);
       Else(); get(v); get(T0); call(kind == 3 ? FN_W32 : FN_W16); End();
     }
+    if (UseMap()) End();
     End();
+    if (UseL1()) End();
     End();
   }
   void Write64(int v)  // value in i64 local `v`
@@ -527,10 +624,28 @@ public:
     RamPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); memb(0x36, 0);
     RamPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); memb(0x36, 0);
     Else();
+    if (UseL1())
+    {
+      L1Check(8); If();
+      L1Ptr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); meml(0x36, 0);
+      L1Ptr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); meml(0x36, 0);
+      Else();
+    }
     GatherPipeCheck(); If();
     get(v); I64(32); op(0x88); op(0xA7); set(M1); GpWrite(3, M1);
     get(v); op(0xA7); set(M1); GpWrite(3, M1);
-    Else(); get(v); get(T0); call(FN_W64); End();
+    Else();
+    if (UseMap())
+    {
+      MapPtr(8); get(M0); If();
+      get(M0); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); mem(0x36, 0);
+      get(M0); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); mem(0x36, 0);
+      Else();
+    }
+    get(v); get(T0); call(FN_W64);
+    if (UseMap()) End();
+    End();
+    if (UseL1()) End();
     End();
   }
   // Append to Dolphin's gather pipe buffer directly (big-endian, like the console); hand it to the
@@ -1634,6 +1749,8 @@ public:
     s_prof_names = (gcw::g_shared.jit_off & 512) != 0;
     s_chain_ext = !(gcw::g_shared.jit_off & 4096);
     s_region_lazy = !(gcw::g_shared.jit_off & 8192);
+    s_fast_l1 = !(gcw::g_shared.jit_off & 16384);
+    s_fast_bat = !(gcw::g_shared.jit_off & 32768);
     MAX_REGION = (gcw::g_shared.jit_off & 1024) ? ((gcw::g_shared.jit_off & 2048) ? 32 : 8) : ((gcw::g_shared.jit_off & 2048) ? 16 : 4);
     s_fast_psq = !(gcw::g_shared.jit_off & 4);
     s_cache_cr = !(gcw::g_shared.jit_off & 8);
@@ -1666,6 +1783,11 @@ public:
     s_core_timing = &m_system.GetCoreTiming();
     s_jit = this;
     s_ram_base = static_cast<u32>(reinterpret_cast<uintptr_t>(m_system.GetMemory().GetRAM()));
+    s_l1_base = static_cast<u32>(reinterpret_cast<uintptr_t>(m_system.GetMemory().GetL1Cache()));
+    s_l1_size = s_l1_base ? m_system.GetMemory().GetL1CacheSize() : 0;
+    s_dbat = static_cast<u32>(reinterpret_cast<uintptr_t>(m_system.GetMMU().GetDBATTable().data()));
+    s_vmem_base = static_cast<u32>(reinterpret_cast<uintptr_t>(m_system.GetMemory().GetFakeVMEM()));
+    s_vmem_mask = s_vmem_base ? m_system.GetMemory().GetFakeVMemMask() : 0;
     s_ram_limit = m_system.GetMemory().GetRamSizeReal() - 8;
     s_ram_mask = m_system.GetMemory().GetRamMask();
     s_fast_map = static_cast<u32>(reinterpret_cast<uintptr_t>(m_block_cache.GetFastBlockMapFallback()));
