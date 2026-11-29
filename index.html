@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>GameCube in the browser (Dolphin + WebGPU)</title>
 <style>
   :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#2c3040; --text:#e6e8ee; --dim:#9aa1b2; --acc:#7c6cf0; --on:#f0c040; }
@@ -94,6 +94,8 @@
     body.playing #stats { display:none; }
     body.playing:not(.ui) header:not(:hover) { translate:0 -12px; }
   }
+  #touchpad, #touchpad * { touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+  body.playing { touch-action:none; overscroll-behavior:none; }
   #touchpad > * { pointer-events:auto; position:absolute; }
   #touchpad button { width:56px; height:56px; border-radius:50%; padding:0; border:2px solid #ffffff30; background:#ffffff18; color:#fff; font:700 17px system-ui, sans-serif; touch-action:none; }
   #touchpad button.on { filter:brightness(1.5); transform:scale(.92); }

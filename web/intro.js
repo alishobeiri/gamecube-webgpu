@@ -265,3 +265,14 @@ fillShelf();
   // a game controller takes over: hide the touch one
   addEventListener('gamepadconnected', () => document.body.classList.add('haspad'));
 }
+
+// No zooming while playing on a phone: Safari ignores user-scalable=no, so stop its pinch and
+// double-tap gestures directly.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => { if (document.body.classList.contains('playing')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', (e) => { if (document.body.classList.contains('playing') && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', (e) => {
+  const now = Date.now();
+  if (document.body.classList.contains('playing') && now - lastTouchEnd < 350) e.preventDefault();   // double tap
+  lastTouchEnd = now;
+}, { passive: false });
