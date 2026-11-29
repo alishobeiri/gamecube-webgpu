@@ -6,3 +6,5 @@ __pycache__/
 *.rvz
 *.zip
 vendor/emsdk/
+_t/
+timelapse.mp4

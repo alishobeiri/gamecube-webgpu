@@ -94,8 +94,11 @@ static u32* Reserve(u32 n)
       return &s_ring[w];
     }
     // Full: the page is behind. Wait for it (it wakes us when it advances cmd_r).
+    const u32 prev = g_shared.ph_gpu;
+    g_shared.ph_gpu = 3;
     emscripten_futex_wake(&g_shared.cmd_w, 1);
     emscripten_futex_wait(&g_shared.cmd_r, r, 4.0);
+    g_shared.ph_gpu = prev;
   }
 }
 
@@ -188,6 +191,9 @@ public:
   void Load(u32 level, u32 width, u32 height, u32 row_length, const u8* buffer, size_t buffer_size,
             u32 layer) override
   {
+    const u32 prev_ph = g_shared.ph_gpu;
+    g_shared.ph_gpu = 2;
+    struct Restore { u32 p; ~Restore() { g_shared.ph_gpu = p; } } restore{prev_ph};
     if (m_config.format != AbstractTextureFormat::RGBA8 || layer != 0 || width == 0 || height == 0)
       return;
     // Big uploads are cut into bands of rows so a single command never gets near the ring size.
@@ -391,6 +397,7 @@ public:
     }
     // Do not get more than two pictures ahead of what the page has actually shown.
     const u32 sent = g_shared.frames_sent.fetch_add(1) + 1;
+    g_shared.ph_gpu = 4;
     for (int tries = 0; tries < 500 || g_shared.lockstep.load(); tries++)
     {
       const u32 done = g_shared.frames_done.load(std::memory_order_acquire);
@@ -399,6 +406,7 @@ public:
         break;
       emscripten_futex_wait(&g_shared.frames_done, done, 4.0);
     }
+    g_shared.ph_gpu = 0;
   }
 
   u32 m_textures[8] = {};
@@ -492,6 +500,7 @@ protected:
 
   void DrawCurrentBatch(u32 base_index, u32 num_indices, u32 base_vertex) override
   {
+    struct Mark { Mark() { g_shared.ph_gpu = 1; } ~Mark() { g_shared.ph_gpu = 0; } } mark;
     const PortableVertexDeclaration& decl =
         VertexLoaderManager::GetCurrentVertexFormat()->GetVertexDeclaration();
     const u32 stride = static_cast<u32>(decl.stride);

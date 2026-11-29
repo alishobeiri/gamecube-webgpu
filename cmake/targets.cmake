@@ -46,6 +46,7 @@ target_link_options(gcweb PRIVATE
   -sALLOW_TABLE_GROWTH=1 -Wl,--wrap=mmap
   # our WebAssembly translator CPU core answers JitInterface::InitJitCore for its own id (src/WasmJit.cpp)
   -Wl,--wrap=_ZN12JitInterface11InitJitCoreEN7PowerPC7CPUCoreE
+  -Wl,--wrap=_ZN4Fifo11FifoManager7SyncGPUENS_13SyncGPUReasonEb  # profiling marker (src/main.cpp)
   # sound goes to the page instead of a desktop audio system (audio/WebAudioStream.cpp)
   -Wl,--wrap=_ZN11AudioCommon15InitSoundStreamERN4Core6SystemE
   -sFORCE_FILESYSTEM=1 -lworkerfs.js

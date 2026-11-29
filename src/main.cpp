@@ -392,3 +392,14 @@ int main()
     g_shared.host_alive++;
   }
 }
+
+// Profiling: mark the CPU thread as "waiting for the GPU thread" inside Fifo::FifoManager::SyncGPU.
+namespace Fifo { class FifoManager; }
+extern "C" void __real__ZN4Fifo11FifoManager7SyncGPUENS_13SyncGPUReasonEb(Fifo::FifoManager*, int, bool);
+extern "C" void __wrap__ZN4Fifo11FifoManager7SyncGPUENS_13SyncGPUReasonEb(Fifo::FifoManager* self, int reason, bool may_move)
+{
+  const uint32_t prev = gcw::g_shared.ph_cpu;
+  gcw::g_shared.ph_cpu = 3;
+  __real__ZN4Fifo11FifoManager7SyncGPUENS_13SyncGPUReasonEb(self, reason, may_move);
+  gcw::g_shared.ph_cpu = prev;
+}

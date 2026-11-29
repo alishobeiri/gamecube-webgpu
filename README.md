@@ -69,7 +69,15 @@ URL options for testing: `?demo`, `?bench`, `renderer=webgpu|software|compare|no
     block is translated, with a run-time check that falls back to the interpreter if it changes;
   - `dcbz`, `dcbst`, `dcbi`, `lmw`, `stmw`, `mfmsr`, the common case of `mtmsr` (only MSR.EE changes
     and no interrupt is pending), `fctiwz`, `ps_sum0/1`, `ps_muls0/1`, `ps_madds0/1` are translated.
-  `?jitoff=N` switches features off for comparison (bit 0 RAM, bit 1 chaining, bit 2 psq).
+  - *registers in locals*: within a block, GPRs, FPRs (ps0/ps1) and CR fields live in WebAssembly
+    locals (two passes: find what a block uses, then load on entry / write back on exits and around
+    interpreter calls);
+  - *bigger blocks*: Dolphin's analyser follows unconditional branches and calls (and their returns)
+    and continues past conditional branches, which leave the block only when taken;
+  - hardware registers (`0xCC00xxxx`) go straight to Dolphin's MMIO handlers.
+  `?jitoff=N` switches features off for comparison (bit 0 RAM, bit 1 chaining, bit 2 psq, bit 3 CR
+  caching). The page also exposes thread activity markers (`ph_cpu`/`ph_gpu` in shared memory) for
+  sampling where time goes.
 
 ## What works (tested, in a Chromium-based browser on an Apple GPU)
 
@@ -110,6 +118,11 @@ in the in-app browser pane (sample-to-sample spread is about ±10 points):
 | Character select | ~23 % | ~100 % |
 | Match, Pokémon Stadium | 28–35 % | 72–105 % |
 | Match, Hyrule Temple | — | 62–73 % |
+
+After the second round (registers in locals, bigger blocks, FIFO/MMIO shortcuts): title screen
+97–104 %, menus and character select 100 %, matches about 87–103 % on Pokémon Stadium and 76–88 %
+on heavier stages (Brinstar Depths, Icicle Mountain); the CPU benchmark went from 85 % to 210 %
+uncapped. In matches the CPU thread now spends ~97 % of its time in translated game code.
 
 The CPU benchmark (`gxbench.dol`, no picture) went from 57 % to 85 % with the new translator features
 in the same session. The remaining time in matches is mostly outside the translated game code

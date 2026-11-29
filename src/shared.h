@@ -50,9 +50,15 @@ struct Shared
                                        //      bit 0 direct RAM access, bit 1 block chaining, bit 2 psq fast path
   // 236..248: translator counters (testing): slow-path reads, slow-path writes, interpreter calls, C++ dispatches
   uint32_t jit_cnt[4];
-  uint32_t reserved[1];
+  // 252/256: profiling markers, what the CPU / GPU thread is doing right now (sampled by the page)
+  //   cpu: 1 game code, 2 scheduler (CoreTiming), 3 waiting for GPU, 4 interpreter call, 5 MMU helper,
+  //        6 translating;  gpu: 1 draw, 2 texture, 3 ring full (waiting for page), 4 frame throttle
+  volatile uint32_t ph_cpu;
+  volatile uint32_t ph_gpu;
+  uint32_t dbg_mod_ptr, dbg_mod_len;  // 260/264: last translated module (debugging)
+  uint32_t dbg_pc_ptr, dbg_ram_ptr;   // 268/272: address of the emulated pc / of emulated RAM (profiling)
 };
-static_assert(sizeof(Shared) == 256);
+static_assert(sizeof(Shared) == 280);
 
 constexpr int CPU_CORE_WASM_TRANSLATOR = 6;  // our own CPU core id (see WasmJit.cpp)
 
