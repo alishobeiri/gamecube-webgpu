@@ -23,7 +23,9 @@
 // It plugs into Dolphin without a source patch: the linker wraps JitInterface::InitJitCore (see
 // cmake/targets.cmake) and this file answers for core id 6.
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -120,7 +122,7 @@ u32 s_ram_limit;  // RAM size minus 8, so an 8-byte access cannot run past the e
 // tail-call it while the time slice lasts, instead of returning to C++ for every block.
 bool s_chain = true;  // switched off if the browser rejects tail calls
 u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback variant)
-bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true;
+bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true;
 }  // namespace
 
 // ---- helpers the generated WebAssembly imports (plain C names, kept alive for the page) ----------
@@ -150,6 +152,7 @@ EMSCRIPTEN_KEEPALIVE u32 gcw_j_io_r16(u32 a) { return s_system->GetMemory().GetM
 EMSCRIPTEN_KEEPALIVE u32 gcw_j_io_r32(u32 a) { return s_system->GetMemory().GetMMIOMapping()->Read<u32>(*s_system, a & 0x0FFFFFFF); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_io_w16(u32 v, u32 a) { s_system->GetMemory().GetMMIOMapping()->Write<u16>(*s_system, a & 0x0FFFFFFF, static_cast<u16>(v)); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_io_w32(u32 v, u32 a) { s_system->GetMemory().GetMMIOMapping()->Write<u32>(*s_system, a & 0x0FFFFFFF, v); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_gpcheck() { s_system->GetGPFifo().FastCheckGatherPipe(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_checkexc() { s_power_pc->CheckExceptions(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_idle() { s_core_timing->Idle(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_perf(u32 cycles, u32 nls, u32 nfp)
@@ -167,7 +170,7 @@ EM_JS(int, gcw_jit_instantiate, (const u8* ptr, int len, int count, int* out, in
   try {
     if (!st.imports) {
       var x = wasmExports;
-      var names = ['interp', 'r8', 'r16', 'r32', 'w8', 'w16', 'w32', 'checkexc', 'idle', 'perf', 'r64', 'w64', 'gp8', 'gp16', 'gp32', 'gp64', 'io_r16', 'io_r32', 'io_w16', 'io_w32'];
+      var names = ['interp', 'r8', 'r16', 'r32', 'w8', 'w16', 'w32', 'checkexc', 'idle', 'perf', 'r64', 'w64', 'gp8', 'gp16', 'gp32', 'gp64', 'io_r16', 'io_r32', 'io_w16', 'io_w32', 'gpcheck'];
       var e = { m: wasmMemory, t: wasmTable };
       for (var i = 0; i < names.length; i++) {
         e[names[i]] = x['gcw_j_' + names[i]];
@@ -252,7 +255,7 @@ enum { T0 = 1, T1 = 2, T2 = 3, T3 = 4, L0 = 5, L1 = 6, D0 = 7, D1 = 8, D2 = 9, M
        CRL = 110 };  // 110..117: CR fields (Dolphin's 64-bit format) cached as i64 locals
 // Imported helper function indices (order of the import section).
 enum { FN_INTERP, FN_R8, FN_R16, FN_R32, FN_W8, FN_W16, FN_W32, FN_CHECKEXC, FN_IDLE, FN_PERF, FN_R64, FN_W64, FN_GP8, FN_GP16, FN_GP32, FN_GP64,
-       FN_IO_R16, FN_IO_R32, FN_IO_W16, FN_IO_W32, FN_COUNT };
+       FN_IO_R16, FN_IO_R32, FN_IO_W16, FN_IO_W32, FN_GPCHECK, FN_COUNT };
 
 class Gen
 {
@@ -289,42 +292,49 @@ public:
   // and writes (used/dirty); pass 2 loads the used ones on entry, and writes the dirty ones back
   // before anything outside the block can look at them (exits, interpreter calls), see Flush/Reload.
   bool used[32] = {}, dirty[32] = {};
+  // Lazy mode (blocks that never branch back to their own start): each cached register is loaded just
+  // before the first instruction that touches it (first_*, found in pass 1), and exits write back only
+  // what has been written so far (the pass-2 dirty marks). Loop blocks load everything on entry.
+  bool lazy = false, pass2 = false;
+  int cur_op = 0;
+  int first_g[32], first_f[64], first_c[8];
+  void Touch(int* first, int k) { if (!pass2 && first[k] < 0) first[k] = cur_op; }
   bool f_used[32] = {}, f_dirty[32] = {};  // final sets from pass 1, used by pass 2
-  void G(u32 r) { used[r] = true; get(RL + r); }      // push gpr
+  void G(u32 r) { used[r] = true; Touch(first_g, r); get(RL + r); }      // push gpr
   void A(u32 a) { I32(a); }                           // push address (before the value of a store)
-  void setG(u32 r, int local) { used[r] = dirty[r] = true; get(local); set(RL + r); }
+  void setG(u32 r, int local) { used[r] = dirty[r] = true; Touch(first_g, r); get(local); set(RL + r); }
   void Flush()
   {
     for (u32 r = 0; r < 32; r++)
-      if (f_dirty[r]) { A(gpr(r)); get(RL + r); st32(); }
+      if (lazy ? dirty[r] : f_dirty[r]) { A(gpr(r)); get(RL + r); st32(); }
     for (u32 k = 0; k < 64; k++)
-      if (ff_dirty[k]) { A(ps(k / 2, (k & 1) * 8)); get(FL + k); stf(); }
+      if (lazy ? fdirty[k] : ff_dirty[k]) { A(ps(k / 2, (k & 1) * 8)); get(FL + k); stf(); }
     for (u32 f = 0; f < 8; f++)
-      if (fc_dirty[f]) { A(cr(f)); get(CRL + f); st64(); }
+      if (lazy ? cdirty[f] : fc_dirty[f]) { A(cr(f)); get(CRL + f); st64(); }
   }
   void Reload()
   {
     for (u32 r = 0; r < 32; r++)
-      if (f_used[r]) { I32(gpr(r)); ld32(); set(RL + r); }
+      if (lazy ? (first_g[r] >= 0 && first_g[r] <= cur_op && f_used[r]) : f_used[r]) { I32(gpr(r)); ld32(); set(RL + r); }
     for (u32 k = 0; k < 64; k++)
-      if (ff_used[k]) { I32(ps(k / 2, (k & 1) * 8)); ldf(); set(FL + k); }
+      if (lazy ? (first_f[k] >= 0 && first_f[k] <= cur_op && ff_used[k]) : ff_used[k]) { I32(ps(k / 2, (k & 1) * 8)); ldf(); set(FL + k); }
     for (u32 f = 0; f < 8; f++)
-      if (fc_used[f]) { I32(cr(f)); ld64(); set(CRL + f); }
+      if (lazy ? (first_c[f] >= 0 && first_c[f] <= cur_op && fc_used[f]) : fc_used[f]) { I32(cr(f)); ld64(); set(CRL + f); }
   }
   // FPRs (ps0 / ps1 of each register) live in f64 locals, handled like the GPRs.
   bool fused[64] = {}, fdirty[64] = {}, ff_used[64] = {}, ff_dirty[64] = {};
   static int FI(u32 r, u32 off) { return static_cast<int>(r * 2 + (off ? 1 : 0)); }
-  void F(u32 r, u32 off = 0) { fused[FI(r, off)] = true; get(FL + FI(r, off)); }              // push f64
+  void F(u32 r, u32 off = 0) { fused[FI(r, off)] = true; Touch(first_f, FI(r, off)); get(FL + FI(r, off)); }  // push f64
   void FB(u32 r, u32 off = 0) { F(r, off); op(0xBD); }                                         // push i64 bits
-  void setF(u32 r, u32 off) { fused[FI(r, off)] = fdirty[FI(r, off)] = true; set(FL + FI(r, off)); }  // pop f64
+  void setF(u32 r, u32 off) { fused[FI(r, off)] = fdirty[FI(r, off)] = true; Touch(first_f, FI(r, off)); set(FL + FI(r, off)); }  // pop f64
   void setFB(u32 r, u32 off) { op(0xBF); setF(r, off); }                                       // pop i64 bits
   // CR fields, the same way
   bool cused[8] = {}, cdirty[8] = {}, fc_used[8] = {}, fc_dirty[8] = {};
-  void CRF(u32 f) { if (!s_cache_cr) { I32(cr(f)); ld64(); return; } cused[f] = true; get(CRL + f); }  // push i64
+  void CRF(u32 f) { if (!s_cache_cr) { I32(cr(f)); ld64(); return; } cused[f] = true; Touch(first_c, f); get(CRL + f); }  // push i64
   void setCR(u32 f)  // pop i64
   {
     if (!s_cache_cr) { set(L0); A(cr(f)); get(L0); st64(); return; }
-    cused[f] = cdirty[f] = true; set(CRL + f);
+    cused[f] = cdirty[f] = true; Touch(first_c, f); set(CRL + f);
   }
   void setCA(int local) { A(addr(&s_ppc->xer_ca)); get(local); mem(0x3A, 0); }
   void CA() { A(addr(&s_ppc->xer_ca)); mem(0x2D, 0); }
@@ -440,7 +450,7 @@ public:
     else if (kind == 3) { Bswap32(); mem(0x36, 0); }
     else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
     Else();
-    GatherPipeCheck(); If(); get(v); call(kind == 0 ? FN_GP8 : kind == 3 ? FN_GP32 : FN_GP16);
+    GatherPipeCheck(); If(); GpWrite(kind, v);
     Else();
     if (kind == 0) { get(v); get(T0); call(FN_W8); }
     else
@@ -458,9 +468,27 @@ public:
     RamPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); mem(0x36, 0);
     RamPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); mem(0x36, 0);
     Else();
-    GatherPipeCheck(); If(); get(v); call(FN_GP64);
+    GatherPipeCheck(); If();
+    get(v); I64(32); op(0x88); op(0xA7); set(M1); GpWrite(3, M1);
+    get(v); op(0xA7); set(M1); GpWrite(3, M1);
     Else(); get(v); get(T0); call(FN_W64); End();
     End();
+  }
+  // Append to Dolphin's gather pipe buffer directly (big-endian, like the console); hand it to the
+  // FIFO only once 32 bytes have collected, as Dolphin's own JITs do. The buffer has 512 bytes of
+  // slack, so the check after each write is enough. kind: 0 u8, 1 u16, 3 u32; value in local v.
+  void GpWrite(int kind, int v)
+  {
+    const u32 pp = addr(&s_ppc->gather_pipe_ptr), base = addr(&s_ppc->gather_pipe_base_ptr);
+    const u32 size = kind == 0 ? 1 : kind == 3 ? 4 : 2;
+    I32(pp); ld32(); tee(M0);
+    get(v);
+    if (kind == 0) mem(0x3A, 0);
+    else if (kind == 3) { Bswap32(); mem(0x36, 0); }
+    else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
+    A(pp); get(M0); I32(size); op(0x6A); tee(M0); st32();
+    get(M0); A(base); ld32(); op(0x6B); I32(32); op(0x4F);  // count >= 32
+    If(); call(FN_GPCHECK); End();
   }
   // pushes 1 when T0 is a hardware register (0xCC00xxxx, data translation on, not the FIFO)
   void IoCheck()
@@ -1126,7 +1154,14 @@ public:
     A(addr(&s_ppc->downcount)); ld32(); I32(0); op(0x4A);
     A(addr(&s_ppc->Exceptions)); ld32(); op(0x45); op(0x71); set(CONT);
     get(T0); I32(blk.start); op(0x46); get(CONT); op(0x71);
-    op(0x0D); c.uleb(depth);  // br_if loop (registers stay in locals)
+    if (lazy)
+    {
+      If(); Flush(); op(0x0C); c.uleb(depth + 1); End();  // registers are reloaded on the way round
+    }
+    else
+    {
+      op(0x0D); c.uleb(depth);  // br_if loop (registers stay in locals)
+    }
     Flush();
     if (s_chain) Chain();
     op(0x0F);  // return
@@ -1136,6 +1171,11 @@ public:
   {
     // pass 1: find the registers the block uses / writes (its code is thrown away)
     const u32 save_inline = inline_ops, save_fallback = fallback_ops;
+    lazy = s_lazy_regs && !BranchesToStart(blk);
+    pass2 = false;
+    std::fill(std::begin(first_g), std::end(first_g), -1);
+    std::fill(std::begin(first_f), std::end(first_f), -1);
+    std::fill(std::begin(first_c), std::end(first_c), -1);
     std::memset(used, 0, sizeof(used)); std::memset(dirty, 0, sizeof(dirty));
     std::memset(f_used, 0, sizeof(f_used)); std::memset(f_dirty, 0, sizeof(f_dirty));
     std::memset(fused, 0, sizeof(fused)); std::memset(fdirty, 0, sizeof(fdirty));
@@ -1147,20 +1187,54 @@ public:
     std::memcpy(f_used, used, sizeof(used)); std::memcpy(f_dirty, dirty, sizeof(dirty));
     std::memcpy(ff_used, fused, sizeof(fused)); std::memcpy(ff_dirty, fdirty, sizeof(fdirty));
     std::memcpy(fc_used, cused, sizeof(cused)); std::memcpy(fc_dirty, cdirty, sizeof(cdirty));
-    // pass 2: the real code
+    // pass 2: the real code (the used/dirty marks now track what has been touched so far)
+    std::memset(used, 0, sizeof(used)); std::memset(dirty, 0, sizeof(dirty));
+    std::memset(fused, 0, sizeof(fused)); std::memset(fdirty, 0, sizeof(fdirty));
+    std::memset(cused, 0, sizeof(cused)); std::memset(cdirty, 0, sizeof(cdirty));
+    pass2 = true;
     Body(blk);
   }
+  // lazy mode: load the registers whose first use is the current instruction
+  void PreLoad()
+  {
+    for (u32 r = 0; r < 32; r++)
+      if (first_g[r] == cur_op && f_used[r]) { I32(gpr(r)); ld32(); set(RL + r); }
+    for (u32 k = 0; k < 64; k++)
+      if (first_f[k] == cur_op && ff_used[k]) { I32(ps(k / 2, (k & 1) * 8)); ldf(); set(FL + k); }
+    for (u32 f = 0; f < 8; f++)
+      if (first_c[f] == cur_op && fc_used[f]) { I32(cr(f)); ld64(); set(CRL + f); }
+  }
+  static bool BranchesToStart(const Block& blk)
+  {
+    for (u32 i = 0; i < blk.nops; i++)
+    {
+      const Op& o = blk.ops[i];
+      const u32 inst = o.inst, opcd = inst >> 26;
+      if (o.flags & (F_BROKEN | F_HLE)) continue;
+      u32 target = 0;
+      if (opcd == 18) target = (static_cast<u32>(static_cast<s32>(inst << 6) >> 6) & ~3u) + ((inst & 2) ? 0 : o.pc);
+      else if (opcd == 16) target = (static_cast<u32>(static_cast<s32>(static_cast<s16>(inst & 0xFFFC)))) + ((inst & 2) ? 0 : o.pc);
+      else if (opcd == 19) return true;  // blr / bctr: unknown target, assume it may loop
+      else continue;
+      if (target == blk.start) return true;
+    }
+    return false;
+  }
+
   void Body(const Block& blk)
   {
     c.b.clear();
     // locals: 4 x i32, 2 x i64, 3 x f64, 3 x i32 (memory / chaining scratch), 33 x i32 (GPRs, CONT)
     c.uleb(7); c.uleb(4); c.byte(0x7F); c.uleb(2); c.byte(0x7E); c.uleb(3); c.byte(0x7C); c.uleb(3); c.byte(0x7F);
     c.uleb(33); c.byte(0x7F); c.uleb(64); c.byte(0x7C); c.uleb(8); c.byte(0x7E);
-    Reload();
+    cur_op = 0;
+    if (!lazy) Reload();
     op(0x03); op(0x40);  // loop
     for (u32 i = 0; i < blk.nops; i++)
     {
       const Op& o = blk.ops[i];
+      cur_op = static_cast<int>(i);
+      if (lazy && pass2) PreLoad();
       if (o.flags & F_BROKEN)
       {
         WriteNPC(o.pc);
@@ -1176,11 +1250,14 @@ public:
           End();
         }
         const size_t mark = c.b.size();
+        bool sd[32], sfd[64], scd[8];  // a failed attempt must not leave dirty marks behind
+        std::memcpy(sd, dirty, sizeof(sd)); std::memcpy(sfd, fdirty, sizeof(sfd)); std::memcpy(scd, cdirty, sizeof(scd));
         if (Inline(o, blk))
           inline_ops++;
         else
         {
           c.b.resize(mark);
+          std::memcpy(dirty, sd, sizeof(sd)); std::memcpy(fdirty, sfd, sizeof(sfd)); std::memcpy(cdirty, scd, sizeof(scd));
           Fallback(o);
         }
         if (o.flags & F_IDLE)
@@ -1255,6 +1332,7 @@ public:
     s_fast_ram = !(gcw::g_shared.jit_off & 1);
     s_fast_psq = !(gcw::g_shared.jit_off & 4);
     s_cache_cr = !(gcw::g_shared.jit_off & 8);
+    s_lazy_regs = !(gcw::g_shared.jit_off & 16);
     m_reset_table = true;
     gcw::g_shared.jit_blocks = 0;
     gcw::g_shared.jit_modules = 0;
@@ -1443,6 +1521,33 @@ private:
 
     std::vector<Op>& ops = m_build;
     ops.clear();
+    // A small loop inside the block (conditional branch back over a few loads / integer ops) may be
+    // the game waiting for an interrupt. Start a new block at the loop so Dolphin's idle-loop
+    // detection (which only looks at loops that begin a block) sees it and skips the wait.
+    u32 cut_at = 0, broken_pc = next_pc;
+    for (u32 i = 1; i < code_block.m_num_instructions && !cut_at; i++)
+    {
+      const PPCAnalyst::CodeOp& br = m_code_buffer[i];
+      if (br.inst.OPCD != 16 || br.branchAction == PPCAnalyst::BranchAction::Follow)
+        continue;
+      const u32 to = br.branchTo;
+      if (to == em_address || to >= br.address || br.address - to > 6 * 4)
+        continue;
+      bool simple = false;
+      for (u32 j = 0; j < i; j++)
+      {
+        const PPCAnalyst::CodeOp& op = m_code_buffer[j];
+        if (op.address == to) simple = true;
+        if (simple && op.address >= to &&
+            op.opinfo->type != OpType::Integer && op.opinfo->type != OpType::Load)
+        {
+          simple = false;
+          break;
+        }
+      }
+      if (simple)
+        cut_at = to;
+    }
     bool has_hle = false, ended = false;
     for (u32 i = 0; i < code_block.m_num_instructions && !ended; i++)
     {
@@ -1472,6 +1577,12 @@ private:
       }
       if (op.skip)
         continue;
+      if (cut_at && op.address == cut_at && !ops.empty())
+      {
+        js.downcountAmount -= op.opinfo->num_cycles;  // this instruction runs in the next block
+        broken_pc = cut_at;
+        break;  // the loop gets its own block (see above); F_BROKEN below continues there
+      }
 
       Op o{Interpreter::GetInterpreterOp(op.inst), op.inst.hex, op.address, js.downcountAmount, 0};
       if (!js.firstFPInstructionFound && (op.opinfo->flags & FL_USE_FPU) != 0)
@@ -1496,7 +1607,7 @@ private:
         ended = true;
     }
     if (!ended)
-      ops.push_back(Op{nullptr, 0, next_pc, js.downcountAmount, F_BROKEN});
+      ops.push_back(Op{nullptr, 0, broken_pc, js.downcountAmount, F_BROKEN});
 
     Block* blk = static_cast<Block*>(std::malloc(sizeof(Block) + sizeof(Op) * ops.size()));
     blk->fn = &RunInterpreted;
@@ -1563,7 +1674,7 @@ private:
           {"interp", 1}, {"r8", 2}, {"r16", 2}, {"r32", 2}, {"w8", 1}, {"w16", 1}, {"w32", 1},
           {"checkexc", 3}, {"idle", 3}, {"perf", 4}, {"r64", 5}, {"w64", 6},
           {"gp8", 0}, {"gp16", 0}, {"gp32", 0}, {"gp64", 7},
-          {"io_r16", 2}, {"io_r32", 2}, {"io_w16", 1}, {"io_w32", 1}};
+          {"io_r16", 2}, {"io_r32", 2}, {"io_w16", 1}, {"io_w32", 1}, {"gpcheck", 3}};
       for (const auto& f : fns)
       {
         im.str("e"); im.str(f.name); im.byte(0x00); im.uleb(f.type);

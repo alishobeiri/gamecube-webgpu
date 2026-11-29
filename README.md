@@ -128,6 +128,13 @@ After the second round (registers in locals, bigger blocks, FIFO/MMIO shortcuts)
 on heavier stages (Brinstar Depths, Icicle Mountain); the CPU benchmark went from 85 % to 210 %
 uncapped. In matches the CPU thread now spends ~97 % of its time in translated game code.
 
+Third round (four-player VS matches against CPUs, Jungle Japes): 44–68 % before, 92–97 % after.
+Changes: idle loops inside bigger blocks were no longer skipped (a block is now cut just before a
+small inner loop so Dolphin's idle-loop detection sees it again); graphics FIFO writes are appended
+to Dolphin's gather pipe buffer directly from generated code; and in blocks that do not branch back
+to their own start, registers are loaded just before their first use and exits write back only what
+has been written so far (`?jitoff=16` turns that off).
+
 The CPU benchmark (`gxbench.dol`, no picture) went from 57 % to 85 % with the new translator features
 in the same session. The remaining time in matches is mostly outside the translated game code
 (Dolphin's graphics command processing and our WebGPU command stream), not the interpreter.
