@@ -1,0 +1,70 @@
+diff --git a/Source/Core/Core/HW/GPFifo.cpp b/Source/Core/Core/HW/GPFifo.cpp
+index 0de434b93d..aca2bac318 100644
+--- a/Source/Core/Core/HW/GPFifo.cpp
++++ b/Source/Core/Core/HW/GPFifo.cpp
+@@ -102,9 +102,10 @@ void GPFifoManager::UpdateGatherPipe()
+       processor_interface.m_fifo_cpu_write_pointer = processor_interface.m_fifo_cpu_base;
+     else
+       processor_interface.m_fifo_cpu_write_pointer += GATHER_PIPE_SIZE;
+-
+-    system.GetCommandProcessor().GatherPipeBursted();
+   }
++  // gc-webgpu: one bookkeeping pass for all chunks copied above
++  if (processed)
++    system.GetCommandProcessor().GatherPipeBurstedN(static_cast<u32>(processed / GATHER_PIPE_SIZE));
+ 
+   // move back the spill bytes
+   memmove(m_gather_pipe, m_gather_pipe + processed, pipe_count);
+diff --git a/Source/Core/VideoCommon/CommandProcessor.cpp b/Source/Core/VideoCommon/CommandProcessor.cpp
+index 1dbf466f1c..63ea9b9e39 100644
+--- a/Source/Core/VideoCommon/CommandProcessor.cpp
++++ b/Source/Core/VideoCommon/CommandProcessor.cpp
+@@ -336,6 +336,36 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
+   mmio->Register(base | FIFO_READ_POINTER_HI, fifo_read_hi_r, fifo_read_hi_w);
+ }
+ 
++// gc-webgpu: same as n calls of GatherPipeBursted(), with the status update, the shared distance
++// counter and the GPU wake-up done once (each was paid per 32 bytes before).
++void CommandProcessorManager::GatherPipeBurstedN(u32 n)
++{
++  if (n == 1 || !m_cp_ctrl_reg.GPLinkEnable)
++  {
++    for (u32 k = 0; k < n; k++)
++      GatherPipeBursted();
++    return;
++  }
++  SetCPStatusFromCPU();
++  auto& processor_interface = m_system.GetProcessorInterface();
++  u32 wp = m_fifo.CPWritePointer.load(std::memory_order_relaxed);
++  const u32 end = m_fifo.CPEnd.load(std::memory_order_relaxed);
++  const u32 base = m_fifo.CPBase.load(std::memory_order_relaxed);
++  for (u32 k = 0; k < n; k++)
++    wp = wp == end ? base : wp + GPFifo::GATHER_PIPE_SIZE;
++  m_fifo.CPWritePointer.store(wp, std::memory_order_relaxed);
++  if (m_cp_ctrl_reg.GPReadEnable)
++  {
++    processor_interface.m_fifo_cpu_write_pointer = wp;
++    processor_interface.m_fifo_cpu_base = base;
++    processor_interface.m_fifo_cpu_end = end;
++  }
++  if (m_fifo.bFF_HiWatermark.load(std::memory_order_relaxed) != 0)
++    m_system.GetCoreTiming().ForceExceptionCheck(0);
++  m_fifo.CPReadWriteDistance.fetch_add(GPFifo::GATHER_PIPE_SIZE * n, std::memory_order_seq_cst);
++  m_system.GetFifo().RunGpu();
++}
++
+ void CommandProcessorManager::GatherPipeBursted()
+ {
+   SetCPStatusFromCPU();
+diff --git a/Source/Core/VideoCommon/CommandProcessor.h b/Source/Core/VideoCommon/CommandProcessor.h
+index 976592c829..499f3459e0 100644
+--- a/Source/Core/VideoCommon/CommandProcessor.h
++++ b/Source/Core/VideoCommon/CommandProcessor.h
+@@ -172,6 +172,7 @@ public:
+   void SetCPStatusFromGPU();
+   void SetCPStatusFromCPU();
+   void GatherPipeBursted();
++  void GatherPipeBurstedN(u32 n);  // gc-webgpu: n bursts at once, bookkeeping done once
+   void UpdateInterrupts(u64 userdata);
+   void UpdateInterruptsFromVideoBackend(u64 userdata);
+ 

@@ -155,6 +155,15 @@ The CPU benchmark (`gxbench.dol`, no picture) went from 57 % to 85 % with the ne
 in the same session. The remaining time in matches is mostly outside the translated game code
 (Dolphin's graphics command processing and our WebGPU command stream), not the interpreter.
 
+Sixth round, graphics FIFO hand-over. Every 32 bytes the game sent to the graphics chip, Dolphin
+updated the FIFO status, a shared counter and woke the graphics thread; on the results screen that
+was ~16 % of the CPU thread (9 % in the brawl). Generated code now collects 256 bytes before handing
+over, and Dolphin does that bookkeeping once per batch (`patches/dolphin-batched-gather-pipe.patch`,
+applied by `build.sh`; the CPU loop and idle skips hand over anything left). Hand-over time 16 % -> 3 %
+(results) and 9 % -> 2 % (brawl); results screen 56-60 % -> 65-72 %, brawl 70-71 % -> 74-79 % on the
+same machine and run. `?jitoff=128` goes back to 32-byte hand-overs. The CPU thread now spends ~95 %
+of its time in translated game code, spread thinly across many functions.
+
 ## What does not work / is missing
 
 - No GPU read-back: EFB peeks/pokes, EFB copies to RAM and bounding box are not supported, so

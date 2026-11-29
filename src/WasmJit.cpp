@@ -128,6 +128,7 @@ bool s_direct_abi = true;
 // tail-call it while the time slice lasts, instead of returning to C++ for every block.
 bool s_chain = true;  // switched off if the browser rejects tail calls
 u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback variant)
+u32 s_gp_batch = 256;  // gather pipe bytes collected before the FIFO hand-over (?jitoff=128: 32)
 bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true, s_regions = false;
 }  // namespace
 
@@ -175,7 +176,7 @@ EMSCRIPTEN_KEEPALIVE void gcw_j_gpcheck()
   gcw::g_shared.ph_cpu = 1;
 }
 EMSCRIPTEN_KEEPALIVE void gcw_j_checkexc() { s_power_pc->CheckExceptions(); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_idle() { s_core_timing->Idle(); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_idle() { s_system->GetGPFifo().FastCheckGatherPipe(); s_core_timing->Idle(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_perf(u32 cycles, u32 nls, u32 nfp)
 {
   PowerPC::UpdatePerformanceMonitor(cycles, nls, nfp, *s_ppc);
@@ -526,8 +527,9 @@ public:
     End();
   }
   // Append to Dolphin's gather pipe buffer directly (big-endian, like the console); hand it to the
-  // FIFO only once 32 bytes have collected, as Dolphin's own JITs do. The buffer has 512 bytes of
-  // slack, so the check after each write is enough. kind: 0 u8, 1 u16, 3 u32; value in local v.
+  // FIFO once s_gp_batch bytes (256) have collected; Dolphin then does its bookkeeping once for all
+  // of them. The buffer holds 512 bytes, so the check after each write is enough; the CPU loop and
+  // idle skips hand over the rest. kind: 0 u8, 1 u16, 3 u32; value in local v.
   void GpWrite(int kind, int v)
   {
     const u32 pp = addr(&s_ppc->gather_pipe_ptr), base = addr(&s_ppc->gather_pipe_base_ptr);
@@ -538,7 +540,7 @@ public:
     else if (kind == 3) { Bswap32(); mem(0x36, 0); }
     else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
     A(pp); get(M0); I32(size); op(0x6A); tee(M0); st32();
-    get(M0); A(base); ld32(); op(0x6B); I32(32); op(0x4F);  // count >= 32
+    get(M0); A(base); ld32(); op(0x6B); I32(s_gp_batch); op(0x4F);  // count >= batch size
     If(); call(FN_GPCHECK); End();
   }
   // pushes 1 when T0 is a hardware register (0xCC00xxxx, data translation on, not the FIFO)
@@ -1557,6 +1559,7 @@ public:
     s_chain = m_block_cache.GetEntryPoints() == nullptr &&  // only the fallback map layout is handled
               !(gcw::g_shared.jit_off & 2);
     s_fast_ram = !(gcw::g_shared.jit_off & 1);
+    s_gp_batch = (gcw::g_shared.jit_off & 128) ? 32 : 256;
     s_fast_psq = !(gcw::g_shared.jit_off & 4);
     s_cache_cr = !(gcw::g_shared.jit_off & 8);
     s_lazy_regs = !(gcw::g_shared.jit_off & 16);
@@ -1586,10 +1589,11 @@ public:
     while (*state_ptr == CPU::State::Running)
     {
       gcw::g_shared.ph_cpu = 2;
+      m_system.GetGPFifo().FastCheckGatherPipe();  // hand over what the batched writes left behind
       core_timing.Advance();
       if (!m_pending.empty() && (m_pending.size() >= BATCH_BLOCKS || ++m_waited >= BATCH_SLICES))
       {
-        gcw::g_shared.ph_cpu = 6;
+        gcw::g_shared.ph_cpu = 8;
         CompilePending();
       }
       gcw::g_shared.ph_cpu = 1;
