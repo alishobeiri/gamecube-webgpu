@@ -464,7 +464,7 @@ function crashReport() {
   const g = instances.find((i) => i.gpu), j = instances.find((i) => i.ready);
   const r = (o) => j ? Atomics.load(j.u32, (j.shared + o) >> 2) : 0;
   return {
-    time: Date.now(), clean: false, game: current?.name || '', renderer: $('renderer').value, cpu: $('cpu').value,
+    time: Date.now(), clean: false, query: location.search, game: current?.name || '', renderer: $('renderer').value, cpu: $('cpu').value,
     memMiB: j ? j.heap.byteLength / 1048576 : 0, stats: $('stats').textContent, info: $('info').textContent,
     gpu: g ? JSON.stringify(g.gpu.stats) + ' ' + JSON.stringify(g.gpuInfo || {}) : '',
     jit: j ? `${r(S.JIT_BLOCKS)} blocks, ${r(S.JIT_MODULES)} modules` : '',
@@ -496,6 +496,13 @@ $('diagbtn').addEventListener('click', async () => {
   catch { const w = open('', '_blank'); if (w) { w.document.body.innerText = text; } }
   setTimeout(() => { $('diagbtn').textContent = '📋 Copy diagnostics'; }, 2500);
 });
+// Testing aid on a local server only: ?autoload=<path> starts a game, ?report=<tag> sends status and log
+// to the dev server every second (tools/serve.py stores it under _t/), for browsers without a console.
+if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+  if (params.has('report')) setInterval(() => fetch('/safari-' + params.get('report') + '.txt', { method: 'PUT',
+    body: `t=${(performance.now() / 1000).toFixed(0)}s\nstats: ${$('stats').textContent}\njit: ${$('jitinfo').textContent}\ninfo: ${$('info').textContent}\n--- log ---\n${logEl.textContent.slice(-6000)}` }).catch(() => {}), 1000);
+  if (params.has('autoload')) setTimeout(() => loadUrl(params.get('autoload')), 500);
+}
 window.gcw = { instances, S, load, loadUrl, cmp, setTouch, fallBack };   // for debugging from the console
 // The console intro shows first; the emulator (and its memory) is started only when a game is loaded,
 // so phones never hold both the 3D scene and the emulator. The classic view starts it straight away.
