@@ -2,7 +2,7 @@
 # Configures the Dolphin core for WebAssembly (interpreter-only, headless, threads). Run via build.sh.
 set -e
 cd "$(dirname "$0")"
-EMSDK_DIR="${EMSDK_DIR:-../ds-webgpu/vendor/emsdk}"
+EMSDK_DIR="${EMSDK_DIR:-vendor/emsdk}"
 . "$EMSDK_DIR/emsdk_env.sh" >/dev/null 2>&1
 emcmake cmake -S vendor/dolphin -B build -DCMAKE_BUILD_TYPE=Release \
  "-DCMAKE_PROJECT_dolphin-emu_INCLUDE=$PWD/cmake/inject.cmake" \

@@ -46,7 +46,11 @@ struct Shared
   std::atomic<uint32_t> jit_modules;       // 220: WebAssembly modules instantiated
   std::atomic<uint32_t> jit_inline_ops;    // 224: instructions translated to WebAssembly
   std::atomic<uint32_t> jit_fallback_ops;  // 228: instructions left as interpreter calls
-  uint32_t reserved[6];
+  uint32_t jit_off;                    // 232: page -> core, translator features to switch off (testing):
+                                       //      bit 0 direct RAM access, bit 1 block chaining, bit 2 psq fast path
+  // 236..248: translator counters (testing): slow-path reads, slow-path writes, interpreter calls, C++ dispatches
+  uint32_t jit_cnt[4];
+  uint32_t reserved[1];
 };
 static_assert(sizeof(Shared) == 256);
 

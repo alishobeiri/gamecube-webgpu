@@ -29,7 +29,13 @@
 #include "Core/Config/MainSettings.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
+#include "Core/HW/GCPad.h"
 #include "Core/HW/SystemTimers.h"
+#include "Core/HW/GCPadEmu.h"
+#include "InputCommon/ControllerEmu/ControlGroup/ControlGroup.h"
+#include "InputCommon/ControllerEmu/Control/Control.h"
+#include "InputCommon/InputConfig.h"
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "Core/Host.h"
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/System.h"
@@ -206,6 +212,44 @@ void WritePadConfig()
   f.WriteBytes(ini, sizeof(ini) - 1);
 }
 
+// Bind GC controller 1 to the browser pad directly. Dolphin did not pick up a written GCPadNew.ini and
+// fell back to its keyboard defaults (A -> "X", B -> "Z", ...), which crossed every button over.
+// Re-applied whenever Dolphin reloads its controller settings (e.g. on boot).
+void ApplyPadMapping()
+{
+  struct Bind { PadGroup group; const char* control; const char* input; };
+  static const Bind binds[] = {
+      {PadGroup::Buttons, "A", "A"},        {PadGroup::Buttons, "B", "B"},
+      {PadGroup::Buttons, "X", "X"},        {PadGroup::Buttons, "Y", "Y"},
+      {PadGroup::Buttons, "Z", "Z"},        {PadGroup::Buttons, "Start", "Start"},
+      {PadGroup::MainStick, "Up", "MU"},    {PadGroup::MainStick, "Down", "MD"},
+      {PadGroup::MainStick, "Left", "ML"},  {PadGroup::MainStick, "Right", "MR"},
+      {PadGroup::CStick, "Up", "CU"},       {PadGroup::CStick, "Down", "CD"},
+      {PadGroup::CStick, "Left", "CL"},     {PadGroup::CStick, "Right", "CR"},
+      {PadGroup::DPad, "Up", "DU"},         {PadGroup::DPad, "Down", "DD"},
+      {PadGroup::DPad, "Left", "DL"},       {PadGroup::DPad, "Right", "DR"},
+      {PadGroup::Triggers, "L", "L"},       {PadGroup::Triggers, "R", "R"},
+      {PadGroup::Triggers, "L-Analog", "L"}, {PadGroup::Triggers, "R-Analog", "R"},
+  };
+  bool changed = false;
+  for (const Bind& bind : binds)
+  {
+    for (auto& control : Pad::GetGroup(0, bind.group)->controls)
+    {
+      if (control->name != bind.control)
+        continue;
+      const std::string expr = std::string("`Web/0/Pad:") + bind.input + "`";
+      if (control->control_ref->GetExpression() != expr)
+      {
+        control->control_ref->SetExpression(expr);
+        changed = true;
+      }
+    }
+  }
+  if (changed)
+    Pad::GetConfig()->GetController(0)->UpdateReferences(g_controller_interface);
+}
+
 bool AlertHandler(const char* caption, const char* text, bool, Common::MsgType)
 {
   std::fprintf(stderr, "[dolphin alert] %s: %s\n", caption, text);
@@ -340,6 +384,7 @@ int main()
       g_shared.fps = none ? 0 : static_cast<float>(system.GetPerfMetrics().GetFPS());
       g_shared.vps = none ? 0 : static_cast<float>(system.GetPerfMetrics().GetVPS());
       g_shared.speed = none ? 0 : static_cast<float>(system.GetPerfMetrics().GetSpeed());
+      ApplyPadMapping();
       if (!none && Core::GetState(system) == Core::State::Running)
         g_shared.emu_seconds = static_cast<double>(system.GetCoreTiming().GetTicks()) /
                                system.GetSystemTimers().GetTicksPerSecond();

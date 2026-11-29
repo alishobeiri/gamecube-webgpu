@@ -5,3 +5,4 @@ __pycache__/
 *.gcm
 *.rvz
 *.zip
+vendor/emsdk/

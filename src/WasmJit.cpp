@@ -23,6 +23,7 @@
 // It plugs into Dolphin without a source patch: the linker wraps JitInterface::InitJitCore (see
 // cmake/targets.cmake) and this file answers for core id 6.
 
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -33,10 +34,13 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Logging/Log.h"
+#include "Core/Config/MainSettings.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HW/CPU.h"
+#include "Core/HW/GPFifo.h"
+#include "Core/HW/Memmap.h"
 #include "Core/Host.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Interpreter/Interpreter.h"
@@ -103,22 +107,38 @@ CoreTiming::CoreTimingManager* s_core_timing;
 Core::System* s_system;
 class WasmJit;
 WasmJit* s_jit;
+// Direct RAM access: effective addresses 0x80000000.. / 0xC0000000.. (the standard BAT mapping every
+// game uses) inside main RAM are read and written straight from Dolphin's RAM buffer, everything else
+// goes through the MMU helpers.
+u32 s_ram_base;   // address of emulated RAM in WebAssembly memory
+u32 s_ram_limit;  // RAM size minus 8, so an 8-byte access cannot run past the end
+// Block chaining: at the end of a block, look up the next block in Dolphin's fast block map and
+// tail-call it while the time slice lasts, instead of returning to C++ for every block.
+bool s_chain = true;  // switched off if the browser rejects tail calls
+u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback variant)
+bool s_fast_ram = true, s_fast_psq = true;
 }  // namespace
 
 // ---- helpers the generated WebAssembly imports (plain C names, kept alive for the page) ----------
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void gcw_j_interp(InterpFn fn, u32 inst)
 {
+  gcw::g_shared.jit_cnt[2]++;
   fn(*s_interp, UGeckoInstruction(inst));
 }
-EMSCRIPTEN_KEEPALIVE u32 gcw_j_r8(u32 a) { return s_mmu->Read<u8>(a); }
-EMSCRIPTEN_KEEPALIVE u32 gcw_j_r16(u32 a) { return s_mmu->Read<u16>(a); }
-EMSCRIPTEN_KEEPALIVE u32 gcw_j_r32(u32 a) { return s_mmu->Read<u32>(a); }
-EMSCRIPTEN_KEEPALIVE u64 gcw_j_r64(u32 a) { return s_mmu->Read<u64>(a); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_w8(u32 v, u32 a) { s_mmu->Write<u8>(v & 0xFF, a); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_w16(u32 v, u32 a) { s_mmu->Write<u16>(v & 0xFFFF, a); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_w32(u32 v, u32 a) { s_mmu->Write<u32>(v, a); }
-EMSCRIPTEN_KEEPALIVE void gcw_j_w64(u64 v, u32 a) { s_mmu->Write<u64>(v, a); }
+EMSCRIPTEN_KEEPALIVE u32 gcw_j_r8(u32 a) { gcw::g_shared.jit_cnt[0]++; return s_mmu->Read<u8>(a); }
+EMSCRIPTEN_KEEPALIVE u32 gcw_j_r16(u32 a) { gcw::g_shared.jit_cnt[0]++; return s_mmu->Read<u16>(a); }
+EMSCRIPTEN_KEEPALIVE u32 gcw_j_r32(u32 a) { gcw::g_shared.jit_cnt[0]++; return s_mmu->Read<u32>(a); }
+EMSCRIPTEN_KEEPALIVE u64 gcw_j_r64(u32 a) { gcw::g_shared.jit_cnt[0]++; return s_mmu->Read<u64>(a); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_w8(u32 v, u32 a) { gcw::g_shared.jit_cnt[1]++; s_mmu->Write<u8>(v & 0xFF, a); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_w16(u32 v, u32 a) { gcw::g_shared.jit_cnt[1]++; s_mmu->Write<u16>(v & 0xFFFF, a); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_w32(u32 v, u32 a) { gcw::g_shared.jit_cnt[1]++; s_mmu->Write<u32>(v, a); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_w64(u64 v, u32 a) { gcw::g_shared.jit_cnt[1]++; s_mmu->Write<u64>(v, a); }
+// writes to the graphics FIFO ("gather pipe" at 0xCC008000) without the general MMU path
+EMSCRIPTEN_KEEPALIVE void gcw_j_gp8(u32 v) { s_system->GetGPFifo().Write8(static_cast<u8>(v)); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_gp16(u32 v) { s_system->GetGPFifo().Write16(static_cast<u16>(v)); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_gp32(u32 v) { s_system->GetGPFifo().Write32(v); }
+EMSCRIPTEN_KEEPALIVE void gcw_j_gp64(u64 v) { s_system->GetGPFifo().Write64(v); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_checkexc() { s_power_pc->CheckExceptions(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_idle() { s_core_timing->Idle(); }
 EMSCRIPTEN_KEEPALIVE void gcw_j_perf(u32 cycles, u32 nls, u32 nfp)
@@ -136,8 +156,8 @@ EM_JS(int, gcw_jit_instantiate, (const u8* ptr, int len, int count, int* out, in
   try {
     if (!st.imports) {
       var x = wasmExports;
-      var names = ['interp', 'r8', 'r16', 'r32', 'w8', 'w16', 'w32', 'checkexc', 'idle', 'perf', 'r64', 'w64'];
-      var e = { m: wasmMemory };
+      var names = ['interp', 'r8', 'r16', 'r32', 'w8', 'w16', 'w32', 'checkexc', 'idle', 'perf', 'r64', 'w64', 'gp8', 'gp16', 'gp32', 'gp64'];
+      var e = { m: wasmMemory, t: wasmTable };
       for (var i = 0; i < names.length; i++) {
         e[names[i]] = x['gcw_j_' + names[i]];
         if (!e[names[i]]) throw new Error('missing export gcw_j_' + names[i]);
@@ -214,9 +234,9 @@ struct W
 };
 
 // Locals of every generated function: 0 = block pointer (unused), 1-4 i32, 5-6 i64, 7-9 f64.
-enum { T0 = 1, T1 = 2, T2 = 3, T3 = 4, L0 = 5, L1 = 6, D0 = 7, D1 = 8, D2 = 9 };
+enum { T0 = 1, T1 = 2, T2 = 3, T3 = 4, L0 = 5, L1 = 6, D0 = 7, D1 = 8, D2 = 9, M0 = 10, M1 = 11, M2 = 12 };
 // Imported helper function indices (order of the import section).
-enum { FN_INTERP, FN_R8, FN_R16, FN_R32, FN_W8, FN_W16, FN_W32, FN_CHECKEXC, FN_IDLE, FN_PERF, FN_R64, FN_W64, FN_COUNT };
+enum { FN_INTERP, FN_R8, FN_R16, FN_R32, FN_W8, FN_W16, FN_W32, FN_CHECKEXC, FN_IDLE, FN_PERF, FN_R64, FN_W64, FN_GP8, FN_GP16, FN_GP32, FN_GP64, FN_COUNT };
 
 class Gen
 {
@@ -310,6 +330,75 @@ public:
     CheckExc(o);
   }
 
+  // ---- direct RAM access (address in T0) ----
+  // pushes 1 when T0 is plain main RAM, and leaves its offset into RAM in M0
+  void RamCheck()
+  {
+    get(T0); I32(0xBFFFFFFFu); op(0x71); I32(0x80000000u); op(0x6B); tee(M0); I32(s_ram_limit); op(0x49);
+  }
+  void RamPtr() { get(M0); I32(s_ram_base); op(0x6A); }
+  void Bswap32()  // i32 on stack -> byte-swapped
+  {
+    set(M2);
+    get(M2); I32(8); op(0x77); I32(0x00FF00FFu); op(0x71);
+    get(M2); I32(8); op(0x78); I32(0xFF00FF00u); op(0x71);
+    op(0x72);
+  }
+  void Bswap16()  // zero-extended u16 on stack -> byte-swapped, zero-extended
+  {
+    set(M2); get(M2); I32(8); op(0x74); get(M2); I32(8); op(0x76); op(0x72); I32(0xFFFF); op(0x71);
+  }
+  // kind: 0 u8, 1/2 u16, 3 u32. Pushes the (zero-extended) i32 value.
+  void Read(int kind)
+  {
+    if (!s_fast_ram) { get(T0); call(kind == 0 ? FN_R8 : kind == 3 ? FN_R32 : FN_R16); return; }
+    RamCheck(); op(0x04); op(0x7F);
+    RamPtr();
+    if (kind == 0) mem(0x2D, 0);
+    else if (kind == 3) { mem(0x28, 0); Bswap32(); }
+    else { mem(0x2F, 0); Bswap16(); }
+    Else(); get(T0); call(kind == 0 ? FN_R8 : kind == 3 ? FN_R32 : FN_R16); End();
+  }
+  void Read64()  // pushes i64
+  {
+    if (!s_fast_ram) { get(T0); call(FN_R64); return; }
+    RamCheck(); op(0x04); op(0x7E);
+    RamPtr(); mem(0x28, 0); Bswap32(); op(0xAD); I64(32); op(0x86);
+    RamPtr(); I32(4); op(0x6A); mem(0x28, 0); Bswap32(); op(0xAD); op(0x84);
+    Else(); get(T0); call(FN_R64); End();
+  }
+  // value in local `v` (i32), kind: 0 u8, 1 u16, 3 u32
+  void Write(int kind, int v)
+  {
+    if (!s_fast_ram) { get(v); get(T0); call(kind == 0 ? FN_W8 : kind == 3 ? FN_W32 : FN_W16); return; }
+    RamCheck(); If();
+    RamPtr(); get(v);
+    if (kind == 0) mem(0x3A, 0);
+    else if (kind == 3) { Bswap32(); mem(0x36, 0); }
+    else { I32(0xFFFF); op(0x71); Bswap16(); mem(0x3B, 0); }
+    Else();
+    GatherPipeCheck(); If(); get(v); call(kind == 0 ? FN_GP8 : kind == 3 ? FN_GP32 : FN_GP16);
+    Else(); get(v); get(T0); call(kind == 0 ? FN_W8 : kind == 3 ? FN_W32 : FN_W16); End();
+    End();
+  }
+  void Write64(int v)  // value in i64 local `v`
+  {
+    if (!s_fast_ram) { get(v); get(T0); call(FN_W64); return; }
+    RamCheck(); If();
+    RamPtr(); get(v); I64(32); op(0x88); op(0xA7); Bswap32(); mem(0x36, 0);
+    RamPtr(); I32(4); op(0x6A); get(v); op(0xA7); Bswap32(); mem(0x36, 0);
+    Else();
+    GatherPipeCheck(); If(); get(v); call(FN_GP64);
+    Else(); get(v); get(T0); call(FN_W64); End();
+    End();
+  }
+  // pushes 1 when T0 is the graphics FIFO (with the standard 0xC0000000 mapping, data translation on)
+  void GatherPipeCheck()
+  {
+    get(T0); I32(0xFFFFF000u); op(0x71); I32(0xCC008000u); op(0x46);
+    A(addr(&s_ppc->msr)); ld32(); I32(1u << 4); op(0x71); op(0x71);
+  }
+
   static u32 Mask(u32 mb, u32 me)
   {
     const u32 begin = 0xFFFFFFFFu >> mb, end = 0xFFFFFFFFu << (31 - me);
@@ -335,7 +424,7 @@ public:
   {
     const u32 rd = (o.inst >> 21) & 31, ra = (o.inst >> 16) & 31;
     indexed ? EA_X(o.inst) : EA_D(o.inst);
-    get(T0); call(kind == 0 ? FN_R8 : kind == 3 ? FN_R32 : FN_R16);
+    Read(kind);
     if (kind == 2) op(0xC1);
     set(T1);
     CheckExc(o);
@@ -346,7 +435,7 @@ public:
   {
     const u32 rs = (o.inst >> 21) & 31, ra = (o.inst >> 16) & 31;
     indexed ? EA_X(o.inst) : EA_D(o.inst);
-    G(rs); get(T0); call(kind == 0 ? FN_W8 : kind == 3 ? FN_W32 : FN_W16);
+    G(rs); set(M1); Write(kind, M1);
     CheckExc(o);
     if (update) setG(ra, T0);
   }
@@ -356,13 +445,13 @@ public:
     indexed ? EA_X(o.inst) : EA_D(o.inst);
     if (dbl)
     {
-      get(T0); call(FN_R64); set(L0);
+      Read64(); set(L0);
       CheckExc(o);
       A(ps(fd)); get(L0); st64();
     }
     else
     {
-      get(T0); call(FN_R32); set(T1);
+      Read(3); set(T1);
       CheckExc(o);
       get(T1); op(0xBE); op(0xBB); set(D0);
       A(ps(fd)); get(D0); stf();
@@ -374,10 +463,135 @@ public:
   {
     const u32 fs = (o.inst >> 21) & 31, ra = (o.inst >> 16) & 31;
     indexed ? EA_X(o.inst) : EA_D(o.inst);
-    if (dbl) { A(ps(fs)); ld64(); get(T0); call(FN_W64); }
-    else { F(fs); op(0xB6); op(0xBC); get(T0); call(FN_W32); }
+    if (dbl) { A(ps(fs)); ld64(); set(L1); Write64(L1); }
+    else { F(fs); op(0xB6); op(0xBC); set(M1); Write(3, M1); }
     CheckExc(o);
     if (update) setG(ra, T0);
+  }
+
+  // Paired-single quantized load/store. The block is specialised for the format (float, u8, u16, s8,
+  // s16) and scale that the GQR register holds when the block is translated; a quick check at run time
+  // sends any other GQR setting to the interpreter function, which is exact.
+  void F32(float f)
+  {
+    u32 v;
+    std::memcpy(&v, &f, 4);
+    op(0x43); for (int k = 0; k < 4; k++) c.byte((v >> (8 * k)) & 0xFF);
+  }
+  static float QScale(u32 scale, bool store)  // 2^scale (store) / 2^-scale (load), scale = signed 6 bits
+  {
+    const int e = scale < 32 ? static_cast<int>(scale) : static_cast<int>(scale) - 64;
+    return std::ldexp(1.0f, store ? e : -e);
+  }
+  // ps value (f64 on stack) -> quantized integer (i32 on stack), as Dolphin's ScaleAndClamp
+  void Quantize(u32 type, float scale)
+  {
+    static const float lo[8] = {0, 0, 0, 0, 0, 0, -128, -32768}, hi[8] = {0, 0, 0, 0, 255, 65535, 127, 32767};
+    op(0xB6); F32(scale); op(0x94); F32(hi[type]); op(0x96); F32(lo[type]); op(0x97);
+    op(0xFC); c.uleb(0);  // i32.trunc_sat_f32_s
+    I32(type == 4 || type == 6 ? 0xFF : 0xFFFF); op(0x71);
+  }
+  // integer (i32 on stack, zero-extended) -> f64 on stack, as Dolphin's dequantize
+  void Dequantize(u32 type, float scale)
+  {
+    if (type == 6) op(0xC0);       // i32.extend8_s
+    else if (type == 7) op(0xC1);  // i32.extend16_s
+    op(0xB2); F32(scale); op(0x94); op(0xBB);
+  }
+  bool Psq(const Op& o, bool store, bool update)
+  {
+    const u32 inst = o.inst;
+    const u32 rd = (inst >> 21) & 31, ra = (inst >> 16) & 31;
+    const bool w = (inst >> 15) & 1;
+    const u32 i = (inst >> 12) & 7;
+    const u32 d = static_cast<u32>(static_cast<s32>(inst << 20) >> 20);
+    const u32 gqr = s_ppc->spr[SPR_GQR0 + i];
+    const u32 type = store ? (gqr & 7) : ((gqr >> 16) & 7);
+    const u32 scale = store ? ((gqr >> 8) & 0x3F) : ((gqr >> 24) & 0x3F);
+    if (type >= 1 && type <= 3)
+      return false;
+    const u32 mask = store ? 0x3F07u : 0x3F070000u;
+    const float q = QScale(scale, store);
+    const int size = type == 0 ? 4 : (type == 4 || type == 6) ? 1 : 2;  // bytes per value
+    if (ra) { G(ra); I32(d); op(0x6A); } else I32(d);
+    tee(T0); set(T3);
+    A(spr(SPR_GQR0 + i)); ld32(); I32(mask); op(0x71); I32(gqr & mask); op(0x46);
+    If();
+    if (!store)
+    {
+      auto one = [&](int dst) {  // value at T0 -> f64 local dst
+        if (type == 0) { Read(3); op(0xBE); op(0xBB); }
+        else { Read(size == 1 ? 0 : 1); Dequantize(type, q); }
+        set(dst);
+      };
+      one(D0);
+      if (w) { op(0x44); for (int k = 0; k < 8; k++) c.byte(k == 7 ? 0x3F : k == 6 ? 0xF0 : 0); set(D1); }
+      else { get(T3); I32(size); op(0x6A); set(T0); one(D1); }
+      CheckExc(o);
+      A(ps(rd)); get(D0); stf();
+      A(ps(rd, 8)); get(D1); stf();
+    }
+    else
+    {
+      auto conv = [&](u32 off) {  // ps slot -> i32 bits to store
+        F(rd, off);
+        if (type == 0) { op(0xB6); op(0xBC); }
+        else Quantize(type, q);
+      };
+      const int kind = size == 1 ? 0 : size == 2 ? 1 : 3;
+      if (w) { conv(0); set(M1); Write(kind, M1); }
+      else if (size == 4) { conv(0); set(M1); Write(3, M1); get(T3); I32(4); op(0x6A); set(T0); conv(8); set(M1); Write(3, M1); }
+      else
+      {
+        // a pair of 8/16-bit values is one 16/32-bit access, as on the console
+        conv(0); I32(size * 8); op(0x74); conv(8); op(0x72); set(M1);
+        Write(size == 1 ? 1 : 3, M1);
+      }
+      CheckExc(o);
+    }
+    if (update) setG(ra, T3);
+    Else();
+    Fallback(o);
+    fallback_ops--;  // counted as translated: the expected format runs inline
+    End();
+    return true;
+  }
+
+  // lmw / stmw: unrolled word loads / stores; an unaligned address goes to the interpreter
+  void Multiple(const Op& o, bool store)
+  {
+    const u32 rd = (o.inst >> 21) & 31;
+    EA_D(o.inst);
+    get(T0); set(T3);
+    get(T3); I32(3); op(0x71); op(0x45);
+    If();
+    for (u32 r = rd; r <= 31; r++)
+    {
+      get(T3); I32((r - rd) * 4); op(0x6A); set(T0);
+      if (store) { G(r); set(M1); Write(3, M1); CheckExc(o); }
+      else { Read(3); set(T1); CheckExc(o); setG(r, T1); }
+    }
+    Else(); Fallback(o); fallback_ops--; End();
+  }
+
+  // dcbz on plain RAM: zero the 32-byte line directly; anything else goes to the interpreter
+  void Dcbz(const Op& o)
+  {
+    EA_X(o.inst);
+    get(T0); I32(~31u); op(0x71); set(T0);
+    RamCheck();
+    A(spr(SPR_HID0)); ld32(); I32(1u << 14); op(0x71); op(0x71);  // HID0.DCE
+    If();
+    RamPtr(); I32(0); I32(32); op(0xFC); c.uleb(11); c.byte(0);  // memory.fill
+    Else(); Fallback(o); fallback_ops--; End();
+  }
+  // dcbst / dcbi on plain RAM with the data cache not emulated do nothing
+  void CacheNop(const Op& o, bool privileged)
+  {
+    EA_X(o.inst);
+    RamCheck(); op(0x45);
+    if (privileged) { A(addr(&s_ppc->msr)); ld32(); I32(1u << 14); op(0x71); op(0x72); }  // MSR.PR
+    If(); Fallback(o); fallback_ops--; End();
   }
 
   // pushes the f64 result of an A-form arithmetic op on slot `off` (0 = ps0, 8 = ps1)
@@ -522,6 +736,13 @@ public:
     case 39: Store(o, false, 0, true); return true;
     case 44: Store(o, false, 1, false); return true;
     case 45: Store(o, false, 1, true); return true;
+    case 56: case 57: case 60: case 61:  // psq_l, psq_lu, psq_st, psq_stu
+      if (!s_fast_psq || (opcd & 1 && ra == 0)) return false;
+      return Psq(o, opcd >= 60, opcd & 1);
+    case 46:  // lmw
+    case 47:  // stmw
+      if (!s_fast_ram) return false;
+      Multiple(o, opcd == 47); return true;
     case 48: LoadF(o, false, false, false); return true;
     case 49: LoadF(o, false, false, true); return true;
     case 50: LoadF(o, false, true, false); return true;
@@ -554,6 +775,16 @@ public:
       }
       switch (sub10)
       {
+      case 15:  // fctiwz (FPSCR flags not updated, as the other translated FP ops)
+        F(rb); op(0xFC); c.uleb(2); set(T1);                                     // i32.trunc_sat_f64_s
+        I32(0x80000000u); get(T1); F(rb); F(rb); op(0x62); op(0x1B); set(T1);   // NaN -> 0x80000000
+        A(ps(rd));
+        I64(0xFFF8000000000000ULL); get(T1); op(0xAD); op(0x84);
+        // result 0 from a negative operand also sets bit 32, as Dolphin does
+        I64(1ULL << 32); I64(0);
+        get(T1); op(0x45); I32(ps(rb)); ld64(); I64(63); op(0x88); op(0xA7); op(0x71);
+        op(0x1B); op(0x84); st64();
+        return true;
       case 72: A(ps(rd)); I32(ps(rb)); ld64(); st64(); return true;                                    // fmr
       case 40: A(ps(rd)); I32(ps(rb)); ld64(); I64(1ULL << 63); op(0x85); st64(); return true;         // fneg
       case 264: A(ps(rd)); I32(ps(rb)); ld64(); I64(~(1ULL << 63)); op(0x83); st64(); return true;     // fabs
@@ -579,6 +810,34 @@ public:
         const u32 fc = (inst >> 6) & 31;
         FpExpr(sub5, ra, rb, fc, 0); RoundSingle(); set(D0);
         FpExpr(sub5, ra, rb, fc, 8); RoundSingle(); set(D1);
+        A(ps(rd)); get(D0); stf(); A(ps(rd, 8)); get(D1); stf();
+        return true;
+      }
+      if (sub5 >= 10 && sub5 <= 15)
+      {
+        const u32 fc = (inst >> 6) & 31;
+        auto out = [&](int slot, auto&& expr) { expr(); RoundSingle(); set(slot); };
+        switch (sub5)
+        {
+        case 10:  // ps_sum0: ps0 = a0 + b1, ps1 = c1
+          out(D0, [&] { F(ra, 0); F(rb, 8); op(0xA0); });
+          F(fc, 8); set(D1); break;
+        case 11:  // ps_sum1: ps0 = c0, ps1 = a0 + b1
+          F(fc, 0); set(D0);
+          out(D1, [&] { F(ra, 0); F(rb, 8); op(0xA0); }); break;
+        case 12: case 13:  // ps_muls0 / ps_muls1
+        {
+          const u32 cs = sub5 == 12 ? 0 : 8;
+          out(D0, [&] { F(ra, 0); F(fc, cs); op(0xA2); });
+          out(D1, [&] { F(ra, 8); F(fc, cs); op(0xA2); }); break;
+        }
+        default:  // 14 / 15: ps_madds0 / ps_madds1
+        {
+          const u32 cs = sub5 == 14 ? 0 : 8;
+          out(D0, [&] { F(ra, 0); F(fc, cs); op(0xA2); F(rb, 0); op(0xA0); });
+          out(D1, [&] { F(ra, 8); F(fc, cs); op(0xA2); F(rb, 8); op(0xA0); }); break;
+        }
+        }
         A(ps(rd)); get(D0); stf(); A(ps(rd, 8)); get(D1); stf();
         return true;
       }
@@ -629,6 +888,30 @@ public:
     auto dst = [&]() { setG(rd, T0); if (rc) CR0(T0); return true; };
     switch (sub)
     {
+    case 146:  // mtmsr: fast when only MSR.EE changes and no interrupt is waiting to be taken
+      A(addr(&s_ppc->msr)); ld32(); set(M0);
+      G(rs); set(M1);
+      get(M0); I32(1u << 14); op(0x71); op(0x45);                          // supervisor mode
+      get(M0); get(M1); op(0x73); I32(~(1u << 15)); op(0x71); op(0x45); op(0x71);  // only EE differs
+      get(M1); I32(1u << 15); op(0x71); op(0x45);
+      A(addr(&s_ppc->Exceptions)); ld32(); op(0x45); op(0x72); op(0x71);   // EE off, or nothing pending
+      If();
+      A(addr(&s_ppc->msr)); get(M1); st32();
+      WritePC(o.pc); WriteNPC(o.pc + 4);
+      Else(); Fallback(o); fallback_ops--;
+      End(); return true;
+    case 83:  // mfmsr (privileged: user mode goes to the interpreter for the exception)
+      A(addr(&s_ppc->msr)); ld32(); I32(1u << 14); op(0x71);
+      If(); Fallback(o); fallback_ops--;
+      Else(); A(gpr(rd)); A(addr(&s_ppc->msr)); ld32(); st32();
+      End(); return true;
+    case 1014:  // dcbz
+      if (!s_fast_ram || s_ppc->m_enable_dcache || Config::Get(Config::MAIN_LOW_DCBZ_HACK)) return false;
+      Dcbz(o); return true;
+    case 54:   // dcbst
+    case 470:  // dcbi
+      if (!s_fast_ram || s_ppc->m_enable_dcache) return false;
+      CacheNop(o, sub == 470); return true;
     case 0:  // cmp
       A(cr(rd >> 2)); G(ra); op(0xAC); G(rb); op(0xAC); op(0x7D); FixSO(); st64(); return true;
     case 32:  // cmpl
@@ -734,11 +1017,30 @@ public:
   }
 
   // Whole function body for one block.
+  // pc in T0: when time is left and nothing is pending, tail-call the next block if it exists
+  void Chain()
+  {
+    A(addr(&s_ppc->downcount)); ld32(); I32(0); op(0x4A);
+    A(addr(&s_ppc->Exceptions)); ld32(); op(0x45); op(0x71);
+    If();
+    get(T0); I32(2); op(0x76); I32(JitBaseBlockCache::FAST_BLOCK_MAP_FALLBACK_MASK); op(0x71); I32(2); op(0x74);
+    I32(s_fast_map); op(0x6A); ld32(); tee(M0);
+    If();
+    get(M0); I32(offsetof(JitBlockData, effectiveAddress)); op(0x6A); ld32(); get(T0); op(0x46);
+    get(M0); I32(offsetof(JitBlockData, feature_flags)); op(0x6A); ld32();
+    A(addr(&s_ppc->feature_flags)); ld32(); op(0x46); op(0x71);
+    If();
+    get(M0); I32(offsetof(JitBlockData, normalEntry)); op(0x6A); ld32(); tee(M1);  // Block*
+    get(M1); ld32();                                                                    // Block::fn
+    op(0x13); c.uleb(0); c.uleb(0);  // return_call_indirect (type 0, table 0)
+    End(); End(); End();
+  }
+
   void Function(const Block& blk)
   {
     c.b.clear();
-    // locals: 4 x i32, 2 x i64, 3 x f64
-    c.uleb(3); c.uleb(4); c.byte(0x7F); c.uleb(2); c.byte(0x7E); c.uleb(3); c.byte(0x7C);
+    // locals: 4 x i32, 2 x i64, 3 x f64, 3 x i32 (memory / chaining scratch)
+    c.uleb(4); c.uleb(4); c.byte(0x7F); c.uleb(2); c.byte(0x7E); c.uleb(3); c.byte(0x7C); c.uleb(3); c.byte(0x7F);
     op(0x03); op(0x40);  // loop
     for (u32 i = 0; i < blk.nops; i++)
     {
@@ -782,6 +1084,7 @@ public:
         A(addr(&s_ppc->downcount)); ld32(); I32(0); op(0x4A); op(0x71);
         A(addr(&s_ppc->Exceptions)); ld32(); op(0x45); op(0x71);
         op(0x0D); c.uleb(0);  // br_if loop
+        if (s_chain) Chain();
         op(0x0F);             // return
         break;
       }
@@ -827,6 +1130,13 @@ public:
     s_power_pc = &m_system.GetPowerPC();
     s_core_timing = &m_system.GetCoreTiming();
     s_jit = this;
+    s_ram_base = static_cast<u32>(reinterpret_cast<uintptr_t>(m_system.GetMemory().GetRAM()));
+    s_ram_limit = m_system.GetMemory().GetRamSizeReal() - 8;
+    s_fast_map = static_cast<u32>(reinterpret_cast<uintptr_t>(m_block_cache.GetFastBlockMapFallback()));
+    s_chain = m_block_cache.GetEntryPoints() == nullptr &&  // only the fallback map layout is handled
+              !(gcw::g_shared.jit_off & 2);
+    s_fast_ram = !(gcw::g_shared.jit_off & 1);
+    s_fast_psq = !(gcw::g_shared.jit_off & 4);
     m_reset_table = true;
     gcw::g_shared.jit_blocks = 0;
     gcw::g_shared.jit_modules = 0;
@@ -918,6 +1228,7 @@ private:
       return;
     }
     Block* blk = reinterpret_cast<Block*>(const_cast<u8*>(entry));
+    gcw::g_shared.jit_cnt[3]++;
     blk->fn(blk);
   }
 
@@ -1088,16 +1399,18 @@ private:
       fn({0x7F, 0x7F, 0x7F}, {});  // 4: perf
       fn({0x7F}, {0x7E});          // 5: read64
       fn({0x7E, 0x7F}, {});        // 6: write64
-      fn({}, {});                  // 7: spare
+      fn({0x7E}, {});              // 7: gather pipe write64
       m.section(1, t);
     }
     {
       W im;  // imports: the program's (shared) memory and the helpers
-      im.uleb(1 + FN_COUNT);
+      im.uleb(2 + FN_COUNT);
       im.str("e"); im.str("m"); im.byte(0x02); im.byte(0x03); im.uleb(1); im.uleb(65536);
+      im.str("e"); im.str("t"); im.byte(0x01); im.byte(0x70); im.byte(0x00); im.uleb(0);
       static const struct { const char* name; u8 type; } fns[FN_COUNT] = {
           {"interp", 1}, {"r8", 2}, {"r16", 2}, {"r32", 2}, {"w8", 1}, {"w16", 1}, {"w32", 1},
-          {"checkexc", 3}, {"idle", 3}, {"perf", 4}, {"r64", 5}, {"w64", 6}};
+          {"checkexc", 3}, {"idle", 3}, {"perf", 4}, {"r64", 5}, {"w64", 6},
+          {"gp8", 0}, {"gp16", 0}, {"gp32", 0}, {"gp64", 7}};
       for (const auto& f : fns)
       {
         im.str("e"); im.str(f.name); im.byte(0x00); im.uleb(f.type);
@@ -1127,6 +1440,14 @@ private:
     const bool ok = gcw_jit_instantiate(m.b.data(), static_cast<int>(m.b.size()),
                                         static_cast<int>(batch.size()), indices.data(), m_reset_table) != 0;
     m_reset_table = false;
+    if (!ok && s_chain)
+    {
+      // probably no WebAssembly tail calls in this browser: translate again without chaining
+      ERROR_LOG_FMT(DYNA_REC, "gc-webgpu translator: module rejected, retrying without block chaining");
+      s_chain = false;
+      m_pending.swap(batch);
+      return;
+    }
     for (size_t i = 0; i < batch.size(); i++)
     {
       Block* blk = batch[i];

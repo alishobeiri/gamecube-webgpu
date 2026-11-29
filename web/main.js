@@ -2,6 +2,7 @@
 // gc-webgpu page: starts one emulator instance (or two, for the comparison view), shows the picture,
 // feeds the controller, and reports speed.
 import * as S from './shared.js';
+import { attachAudio } from '../audio/audio.js';
 import { initGPU, GpuRenderer } from './gpu.js';
 
 const $ = (id) => document.getElementById(id);
@@ -77,6 +78,7 @@ class Instance {
     else if (m.t === 'memory') {
       this.heap = m.buffer; this.shared = m.shared;
       this.u8 = new Uint8Array(m.buffer); this.u32 = new Uint32Array(m.buffer); this.i32 = new Int32Array(m.buffer); this.f32 = new Float32Array(m.buffer);
+      if (m.audio && instances[0] === this) attachAudio(m.buffer, m.audio);  // sound from the first picture only
       this.maybeReady();
     } else if (m.t === 'notify') {
       if (m.kind === 'ready') { this.coreReady = true; this.maybeReady(); }
@@ -94,6 +96,7 @@ class Instance {
     this.cmd('set dualcore ' + ($('dual').checked ? 1 : 0));
     this.cmd('set ir ' + $('ir').value);
     this.cmd('set speed ' + ($('uncap').checked ? 0 : 1));
+    Atomics.store(this.u32, (this.shared + S.JIT_OFF) >> 2, Number(params.get('jitoff') || 0));  // testing only
     this.meas = null; this.speedAvg = null; this.pending = null;
     // release a core that is waiting for a frame go-ahead, so it can stop
     Atomics.store(this.u32, (this.shared + S.ABORT_WAIT) >> 2, 1);
@@ -264,6 +267,6 @@ if (params.has('renderer')) $('renderer').value = params.get('renderer');
 if (params.has('cpu')) $('cpu').value = params.get('cpu');
 if (params.has('ir')) $('ir').value = params.get('ir');
 if (params.has('uncap')) $('uncap').checked = true;
-if (params.has('dual')) $('dual').checked = true;
+if (params.has('dual')) $('dual').checked = params.get('dual') !== '0';  // on by default; ?dual=0 turns it off
 window.gcw = { instances, S, load, loadUrl, cmp };   // for debugging from the console
 start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); });

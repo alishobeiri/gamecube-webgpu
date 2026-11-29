@@ -18,8 +18,8 @@ This port is maintained separately from upstream Dolphin. No games, BIOS/IPL dum
 
 ## Build and run
 
-Needs the Emscripten SDK 7.0.1 that already sits in `../ds-webgpu/vendor/emsdk` (used in place, not
-modified), CMake and Python 3.
+Needs the Emscripten SDK 7.0.1 in `vendor/emsdk` (git-ignored; or set `EMSDK_DIR`), CMake and Python 3.
+Clone with `--recurse-submodules` to get Dolphin.
 
 ```bash
 ./configure.sh
@@ -57,12 +57,25 @@ URL options for testing: `?demo`, `?bench`, `renderer=webgpu|software|compare|no
   hot blocks are translated in batches into one WebAssembly module, instantiated on the CPU thread
   and called through the function table. Integer, branch, load/store, and common floating point and
   paired-single instructions are translated; everything else calls the interpreter. Idle loops are
-  skipped (also by the cached interpreter; the plain interpreter cannot).
+  skipped (also by the cached interpreter; the plain interpreter cannot). Speed-ups found by
+  profiling a real game:
+  - *direct RAM access*: loads/stores to `0x80000000…`/`0xC0000000…` inside main RAM read and write
+    Dolphin's RAM buffer directly (with byte swapping); everything else goes through the MMU helpers;
+    writes to the graphics FIFO (`0xCC008000`) go straight to Dolphin's gather pipe;
+  - *block chaining*: a block ends by looking up the next block in Dolphin's fast block map and
+    tail-calling it (`return_call_indirect`) while the time slice lasts, instead of returning to C++;
+    if a browser rejects tail calls the translator retries without chaining;
+  - `psq_l`/`psq_st` are specialised for the GQR format (float/u8/u16/s8/s16 + scale) seen when the
+    block is translated, with a run-time check that falls back to the interpreter if it changes;
+  - `dcbz`, `dcbst`, `dcbi`, `lmw`, `stmw`, `mfmsr`, the common case of `mtmsr` (only MSR.EE changes
+    and no interrupt is pending), `fctiwz`, `ps_sum0/1`, `ps_muls0/1`, `ps_madds0/1` are translated.
+  `?jitoff=N` switches features off for comparison (bit 0 RAM, bit 1 chaining, bit 2 psq).
 
 ## What works (tested, in a Chromium-based browser on an Apple GPU)
 
 - Stage 1: the built-in homebrew-style test program shows its picture through Dolphin's Software
-  renderer; fps and speed are shown; keyboard and on-screen pad reach the program; loading through
+  renderer; fps and speed are shown; keyboard and on-screen pad reach the program (the buttons are bound in code,
+  `ApplyPadMapping` in `src/main.cpp`: Dolphin ignored the written controller file and crossed the buttons over); loading through
   the file button, a fetched file, and a synthetic drop event.
 - Stage 2: the same scene through WebGPU. The page reports the adapter (`apple / metal-3`,
   hardware, not a fallback) and the renderer reported 0 WebGPU errors. Covered by the test scene:
@@ -87,6 +100,21 @@ URL options for testing: `?demo`, `?bench`, `renderer=webgpu|software|compare|no
 Software renderer with the interpreter: about 6 %, ~2 fps. These replace the earlier guesses
 (5–20 % interpreter, 30–70 % translator). They are for small test programs, not games.
 
+Super Smash Bros. Melee, WebAssembly translator + WebGPU, speed capped at 100 %, 4–6-second samples
+in the in-app browser pane (sample-to-sample spread is about ±10 points):
+
+| Scene | Before the speed-ups (single thread) | After (graphics on its own thread, the default now) |
+|---|---|---|
+| Intro movie | 40–50 % | 84–97 % |
+| Title screen | 23–35 % | 53–77 % |
+| Character select | ~23 % | ~100 % |
+| Match, Pokémon Stadium | 28–35 % | 72–105 % |
+| Match, Hyrule Temple | — | 62–73 % |
+
+The CPU benchmark (`gxbench.dol`, no picture) went from 57 % to 85 % with the new translator features
+in the same session. The remaining time in matches is mostly outside the translated game code
+(Dolphin's graphics command processing and our WebGPU command stream), not the interpreter.
+
 ## What does not work / is missing
 
 - No GPU read-back: EFB peeks/pokes, EFB copies to RAM and bounding box are not supported, so
@@ -94,14 +122,15 @@ Software renderer with the interpreter: about 6 %, ~2 fps. These replace the ear
 - Logic ops are approximated with blending; lines and points are always 1 pixel wide; no
   anti-aliasing, no anisotropic filtering, no stereo, no post-processing, no custom textures.
 - Translator floating point is simplified: FPSCR flags are not updated, multiply-add is not fused,
-  NaN details differ. Blocks are not linked to each other; memory access goes through helper calls.
-- No sound, no memory cards/saves, no save states, one controller.
+  NaN details differ; `fctiwz` does not set FPSCR flags. Registers live in Dolphin's CPU state in
+  memory (not cached in WebAssembly locals across instructions).
+- Matches do not yet hold full speed on every stage (see the table above).
+- No memory card file on disk (save data lives in browser memory and is lost on reload), no save
+  states, one controller. Sound output is being added separately (`audio/`), not checked here.
 
 ## Not verified
 
-- **No commercial game and no third-party homebrew was run** (nothing was downloaded); only the
-  two generated test programs. Real software will hit paths these do not.
-- Disc images (`.iso/.gcm/.rvz`): files are mounted so they are read on demand from the dropped
-  file, but no disc image was available to test.
-- A real mouse drag-and-drop (only a synthetic drop event), the "graphics on its own thread"
-  option, Firefox/Safari, non-Apple GPUs, and the translator with FP-heavy real software.
+- **One commercial disc, supplied by the user, was played** (Super Smash Bros. Melee, NKit image):
+  boot, save data creation, intro, menus, character select and Classic-mode matches work with
+  correct-looking graphics and controls. Other games are untested.
+- A real mouse drag-and-drop (only a synthetic drop event), Firefox/Safari, non-Apple GPUs, and the translator with FP-heavy real software.

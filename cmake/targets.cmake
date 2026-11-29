@@ -27,7 +27,8 @@ target_include_directories(videosoftware PRIVATE "${GCW_DIR}/src")
 
 file(GLOB GCW_SOURCES CONFIGURE_DEPENDS "${GCW_DIR}/src/*.cpp")
 list(REMOVE_ITEM GCW_SOURCES "${GCW_DIR}/src/SWWindowWeb.cpp")
-add_executable(gcweb ${GCW_SOURCES} "${GCW_DIR}/src/stubs/libc_stubs.c")
+file(GLOB GCW_AUDIO_SOURCES CONFIGURE_DEPENDS "${GCW_DIR}/audio/*.cpp")
+add_executable(gcweb ${GCW_SOURCES} ${GCW_AUDIO_SOURCES} "${GCW_DIR}/src/stubs/libc_stubs.c")
 # libusb: add a do-nothing backend (compiled inside the libusb target so it sees libusb's internals).
 target_sources(usb PRIVATE "${GCW_DIR}/src/stubs/libusb_backend.c")
 set_target_properties(gcweb PROPERTIES
@@ -45,8 +46,10 @@ target_link_options(gcweb PRIVATE
   -sALLOW_TABLE_GROWTH=1 -Wl,--wrap=mmap
   # our WebAssembly translator CPU core answers JitInterface::InitJitCore for its own id (src/WasmJit.cpp)
   -Wl,--wrap=_ZN12JitInterface11InitJitCoreEN7PowerPC7CPUCoreE
+  # sound goes to the page instead of a desktop audio system (audio/WebAudioStream.cpp)
+  -Wl,--wrap=_ZN11AudioCommon15InitSoundStreamERN4Core6SystemE
   -sFORCE_FILESYSTEM=1 -lworkerfs.js
   -sEXPORTED_RUNTIME_METHODS=FS,WORKERFS,wasmMemory,stringToNewUTF8,UTF8ToString,addFunction,wasmTable
-  "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_gc_shared,_gc_command"
+  "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_gc_shared,_gc_command,_gc_audio"
   --js-library "${GCW_DIR}/src/library.js")
 set_property(TARGET gcweb APPEND PROPERTY LINK_DEPENDS "${GCW_DIR}/src/library.js")
