@@ -449,11 +449,30 @@ function tick(now) {
 requestAnimationFrame(tick);
 
 // URL switches: ?renderer=software|webgpu|compare, ?cpu=0|5|6, ?demo, ?bench, ?uncap, ?dual, ?ir=N
+if (params.has('safe')) $('renderer').value = 'software';   // safe mode after a crash: no WebGPU
 if (params.has('renderer')) $('renderer').value = params.get('renderer');
 if (params.has('cpu')) $('cpu').value = params.get('cpu');
 if (params.has('ir')) $('ir').value = params.get('ir');
 if (params.has('uncap')) $('uncap').checked = true;
 if (params.has('dual')) $('dual').checked = params.get('dual') !== '0';  // on by default; ?dual=0 turns it off
+// Crash breadcrumbs: a phone that runs out of memory kills the tab without any error we could catch.
+// Every 2 s the page saves a short report; a clean exit marks it closed. If the next visit finds an
+// unclosed report, the intro offers to copy it and to try safe mode.
+function crashReport() {
+  const g = instances.find((i) => i.gpu), j = instances.find((i) => i.ready);
+  const r = (o) => j ? Atomics.load(j.u32, (j.shared + o) >> 2) : 0;
+  return {
+    time: Date.now(), clean: false, game: current?.name || '', renderer: $('renderer').value, cpu: $('cpu').value,
+    memMiB: j ? j.heap.byteLength / 1048576 : 0, stats: $('stats').textContent, info: $('info').textContent,
+    gpu: g ? JSON.stringify(g.gpu.stats) + ' ' + JSON.stringify(g.gpuInfo || {}) : '',
+    jit: j ? `${r(S.JIT_BLOCKS)} blocks, ${r(S.JIT_MODULES)} modules` : '',
+    ua: navigator.userAgent, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`,
+    deviceMemory: navigator.deviceMemory || '', log: logEl.textContent.slice(-2500),
+  };
+}
+setInterval(() => { if (current) try { localStorage.setItem('gcw-last', JSON.stringify(crashReport())); } catch { /* full or blocked */ } }, 2000);
+addEventListener('pagehide', () => { try { const l = JSON.parse(localStorage.getItem('gcw-last') || 'null'); if (l) { l.clean = true; localStorage.setItem('gcw-last', JSON.stringify(l)); } } catch { /* ignore */ } });
+
 // Everything useful for a bug report, copied in one tap (phones have no developer console).
 $('diagbtn').addEventListener('click', async () => {
   const g = instances.find((i) => i.gpuInfo), gs = g?.gpu?.stats || {};

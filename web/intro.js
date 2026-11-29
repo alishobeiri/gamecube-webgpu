@@ -279,3 +279,23 @@ document.addEventListener('touchend', (e) => {
   if (document.body.classList.contains('playing') && now - lastTouchEnd < 350) e.preventDefault();   // double tap
   lastTouchEnd = now;
 }, { passive: false });
+
+// ---- after a crash: the last visit's report was never closed ----
+{
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem('gcw-last') || 'null'); } catch { /* ignore */ }
+  if (last && !last.clean && Date.now() - last.time < 30 * 60 * 1000) {
+    const safe = new URLSearchParams(location.search).has('safe');
+    const box = document.createElement('div'); box.id = 'crashbox';
+    box.innerHTML = `<b>The last game stopped unexpectedly</b> (${last.game || 'a game'}, after ${last.stats || 'starting'}).
+      <span><button id="crashcopy">📋 Copy report</button>${safe ? '' : '<button id="crashsafe">Try safe mode</button>'}<button id="crashx">Dismiss</button></span>`;
+    $('ui').prepend(box);
+    const text = Object.entries(last).map(([k, v]) => k + ': ' + v).join('\n');
+    $('crashcopy').onclick = async () => {
+      try { await navigator.clipboard.writeText('gc-webgpu crash report\n' + text); $('crashcopy').textContent = '✓ Copied'; }
+      catch { const w = open('', '_blank'); if (w) w.document.body.innerText = text; }
+    };
+    if (!safe) $('crashsafe').onclick = () => { location.search = '?safe'; };
+    $('crashx').onclick = () => { box.remove(); try { last.clean = true; localStorage.setItem('gcw-last', JSON.stringify(last)); } catch { /* ignore */ } };
+  }
+}
