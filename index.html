@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gc-webgpu</title>
+<title>GameCube in the browser (Dolphin + WebGPU)</title>
 <style>
   :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#2c3040; --text:#e6e8ee; --dim:#9aa1b2; --acc:#7c6cf0; --on:#f0c040; }
   * { box-sizing: border-box; }
@@ -45,7 +45,7 @@
   <button id="bench">Built-in CPU benchmark</button>
   <label class="opt">Picture <select id="renderer"><option value="webgpu">WebGPU</option><option value="software">Software (reference)</option><option value="compare">Compare both</option><option value="none">None (CPU speed test)</option></select></label>
   <label class="opt">Sharpness <select id="ir"><option value="1">1× (640×528)</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
-  <label class="opt">CPU <select id="cpu"><option value="0">Interpreter</option><option value="5">Cached interpreter</option><option value="6">WebAssembly translator</option></select></label>
+  <label class="opt">CPU <select id="cpu"><option value="0">Interpreter</option><option value="5">Cached interpreter</option><option value="6" selected>WebAssembly translator</option></select></label>
   <label class="opt"><input id="dual" type="checkbox" checked> Graphics on its own thread</label>
   <label class="opt"><input id="uncap" type="checkbox"> No speed limit</label>
   <div id="stats">no game</div>
@@ -63,6 +63,7 @@
     </div>
     <div class="card"><h2>Status</h2><p id="info">starting…</p><p id="gpuinfo" style="opacity:.75"></p><p id="jitinfo" style="opacity:.75"></p><p id="padinfo" style="opacity:.75"></p><p id="diff" style="opacity:.9"></p></div>
     <div class="card"><h2>Log</h2><pre id="log"></pre></div>
+    <p style="opacity:.7;font-size:12px;margin:4px 2px">Built on the <a href="https://dolphin-emu.org" style="color:inherit">Dolphin</a> emulator. Free software under the GPL (version 2 or later): <a href="https://github.com/alishobeiri/gamecube-webgpu" style="color:inherit">source code</a>. No games are included; files you open stay in your browser.</p>
   </aside>
 </main>
 <script type="module" src="web/main.js"></script>
