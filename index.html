@@ -50,7 +50,7 @@
   body.playing .tag, body.playing #drop { display:none; }
   #more { display:none; }
   body.playing #more { display:inline-block; }
-  @keyframes rise { from { opacity:0; transform: scale(.55) translateY(-40px); filter: blur(8px); } }
+  @keyframes rise { from { opacity:0; transform: scale(.55) translateY(-40px); } }
   #helpbtn { display:none; }
   body.playing #helpbtn { display:inline-block; }
   #help { position:fixed; inset:0; z-index:20; display:grid; place-items:center; padding:16px; background:#07070f80; transition: opacity .45s ease, background .45s ease; }
@@ -116,6 +116,8 @@
     body.playing:not(.haspad) #stage { width:min(calc(100vw - 420px), calc((100vh - 16px) * 4 / 3)); }
     body.playing header { top:12px; bottom:auto; }
   }
+  #notice { position:absolute; left:50%; top:16px; translate:-50% 0; z-index:3; max-width:min(90%, 520px); padding:10px 14px; border-radius:12px; background:#14122ce8; border:1px solid #ffb02080; color:#ffe3a8; font-size:13px; text-align:center; transition: opacity .6s; }
+  #notice.gone { opacity:0; pointer-events:none; }
   /* ---- full screen play ---- */
   #stage:fullscreen { max-width:none; width:100vw; height:100vh; background:#000; display:flex; align-items:center; justify-content:center; }
   #stage:fullscreen #views { width:min(100vw, calc(100vh * 4 / 3)); }
@@ -246,7 +248,7 @@
       <div id="pad"></div>
       <p class="hint" style="opacity:.75;font-size:12px;margin:8px 0 0">Hold <b>Shift</b> for a half tilt (walk, tilt attacks). A game controller works too: plug it in and press a button. <b>F5</b> saves a state, <b>F7</b> loads it (kept in this browser).</p>
     </div>
-    <div class="card"><h2>Status</h2><p id="info">starting…</p><p id="gpuinfo" style="opacity:.75"></p><p id="jitinfo" style="opacity:.75"></p><p id="padinfo" style="opacity:.75"></p><p id="diff" style="opacity:.9"></p></div>
+    <div class="card"><h2>Status</h2><button id="diagbtn" style="float:right;margin-top:-4px">📋 Copy diagnostics</button><p id="info">starting…</p><p id="gpuinfo" style="opacity:.75"></p><p id="jitinfo" style="opacity:.75"></p><p id="padinfo" style="opacity:.75"></p><p id="diff" style="opacity:.9"></p></div>
     <div class="card"><h2>Log</h2><pre id="log"></pre></div>
     <p style="opacity:.7;font-size:12px;margin:4px 2px">Built on the <a href="https://dolphin-emu.org" style="color:inherit">Dolphin</a> emulator. Free software under the GPL (version 2 or later): <a href="https://github.com/alishobeiri/gamecube-webgpu" style="color:inherit">source code</a>. No games are included; files you open stay in your browser.</p>
   </aside>

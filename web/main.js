@@ -267,8 +267,9 @@ async function start() {
   try {
     for (const i of instances) if (i.backend === 'webgpu') await i.setupGpu();
   } catch (e) {
-    $('info').textContent = 'WebGPU could not be started: ' + e.message + ' — choose the Software picture instead.';
     log(String(e.stack || e));
+    if ($('renderer').value === 'webgpu') return fallBack('WebGPU could not be started (' + e.message + ').');
+    $('info').textContent = 'WebGPU could not be started: ' + e.message + ' — choose the Software picture instead.';
     return;
   }
   const g = instances.find((i) => i.gpuInfo);
@@ -383,8 +384,34 @@ function measure(i, now) {
   }
   i.meas = { emu, t: now, frames: i.shown() };
 }
+// If WebGPU starts but never shows a picture (some phones and older GPUs), switch to the software
+// renderer, which works everywhere, and say so on the game screen.
+let fellBack = false, gpuRunningSince = 0;
+function notice(text) {
+  let n = $('notice');
+  if (!n) { n = document.createElement('div'); n.id = 'notice'; $('stage').appendChild(n); }
+  n.textContent = text; n.classList.remove('gone'); clearTimeout(n.timer);
+  n.timer = setTimeout(() => n.classList.add('gone'), 9000);
+}
+function fallBack(why) {
+  if (fellBack) return;
+  fellBack = true;
+  log('Switching to the software renderer: ' + why);
+  notice(why + ' Switched to the software renderer — slower, but it works on this device.');
+  $('renderer').value = 'software';
+  return start();
+}
+window.gcwNotice = notice;
+function watchGpu(now) {
+  const g = instances.find((i) => i.backend === 'webgpu' && i.gpu);
+  if (!g || fellBack || g.state() !== 2) { gpuRunningSince = 0; return; }
+  gpuRunningSince ||= now;
+  const st = g.gpu.stats;
+  if (now - gpuRunningSince > 7000 && !st.frames) fallBack(st.errors ? 'The graphics card reported errors and showed no picture.' : 'WebGPU showed no picture.');
+}
 function tick(now) {
   requestAnimationFrame(tick);
+  watchGpu(now);
   for (const i of instances) {
     if (!i.ready) continue;
     if (i.backend === 'software') i.drawSoftware();
@@ -417,5 +444,24 @@ if (params.has('cpu')) $('cpu').value = params.get('cpu');
 if (params.has('ir')) $('ir').value = params.get('ir');
 if (params.has('uncap')) $('uncap').checked = true;
 if (params.has('dual')) $('dual').checked = params.get('dual') !== '0';  // on by default; ?dual=0 turns it off
-window.gcw = { instances, S, load, loadUrl, cmp, setTouch };   // for debugging from the console
+// Everything useful for a bug report, copied in one tap (phones have no developer console).
+$('diagbtn').addEventListener('click', async () => {
+  const g = instances.find((i) => i.gpuInfo), gs = g?.gpu?.stats || {};
+  let adapter = 'none';
+  try { const a = await navigator.gpu?.requestAdapter(); adapter = a ? JSON.stringify(a.info || {}) : 'no adapter'; } catch (e) { adapter = 'error: ' + e.message; }
+  const text = [
+    'gc-webgpu diagnostics ' + new Date().toISOString(),
+    'Browser: ' + navigator.userAgent,
+    'Screen: ' + screen.width + 'x' + screen.height + ' @' + devicePixelRatio + ', touch: ' + matchMedia('(pointer:coarse)').matches,
+    'WebGPU: ' + (navigator.gpu ? 'present' : 'missing') + ', adapter: ' + adapter + ', crossOriginIsolated: ' + self.crossOriginIsolated,
+    'Renderer: ' + $('renderer').value + ', CPU: ' + $('cpu').value + ', game: ' + (current?.name || 'none'),
+    'GPU stats: ' + JSON.stringify(gs),
+    'Speed: ' + $('stats').textContent + ' | ' + $('info').textContent,
+    '--- log ---', logEl.textContent.slice(-6000),
+  ].join('\n');
+  try { await navigator.clipboard.writeText(text); $('diagbtn').textContent = '✓ Copied'; }
+  catch { const w = open('', '_blank'); if (w) { w.document.body.innerText = text; } }
+  setTimeout(() => { $('diagbtn').textContent = '📋 Copy diagnostics'; }, 2500);
+});
+window.gcw = { instances, S, load, loadUrl, cmp, setTouch, fallBack };   // for debugging from the console
 start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); });
