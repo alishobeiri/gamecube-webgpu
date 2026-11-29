@@ -288,14 +288,15 @@ document.addEventListener('touchend', (e) => {
     const safe = new URLSearchParams(location.search).has('safe');
     const box = document.createElement('div'); box.id = 'crashbox';
     box.innerHTML = `<b>The last game stopped unexpectedly</b> (${last.game || 'a game'}, after ${last.stats || 'starting'}).
-      <span><button id="crashcopy">📋 Copy report</button>${safe ? '' : '<button id="crashsafe">Try safe mode</button>'}<button id="crashx">Dismiss</button></span>`;
+      <span><button id="crashcopy">📋 Copy report</button><button id="crashsafe">Safe mode: no WebGPU</button><button id="crashsafe2">Safe mode: no translator</button><button id="crashx">Dismiss</button></span>`;
     $('ui').prepend(box);
     const text = Object.entries(last).map(([k, v]) => k + ': ' + v).join('\n');
     $('crashcopy').onclick = async () => {
       try { await navigator.clipboard.writeText('gc-webgpu crash report\n' + text); $('crashcopy').textContent = '✓ Copied'; }
       catch { const w = open('', '_blank'); if (w) w.document.body.innerText = text; }
     };
-    if (!safe) $('crashsafe').onclick = () => { location.search = '?safe'; };
+    $('crashsafe').onclick = () => { location.search = '?safe'; };          // software renderer
+    $('crashsafe2').onclick = () => { location.search = '?cpu=5'; };       // WebGPU, but Dolphin's cached interpreter instead of our translator
     $('crashx').onclick = () => { box.remove(); try { last.clean = true; localStorage.setItem('gcw-last', JSON.stringify(last)); } catch { /* ignore */ } };
   }
 }
