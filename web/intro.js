@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Intro scene: a 3D console drawn with CSS transforms. Pick a disc, it drops into the console,
+// press the power button, and the game boots full screen. The regular page sits underneath.
+const $ = (id) => document.getElementById(id);
+const intro = $('intro');
+const shelf = $('shelf'), hint = $('hint');
+let chosen = null;      // { file: Blob | null, name, url?, handle? }
+let busy = false;
+
+// ---- the 3D console ----
+import { createConsole } from './console3d.js';
+const gc = createConsole($('scene'), { onPower: () => powerOn(), tag: $('powertag') }).catch((e) => { console.error(e); return null; });
+
+// ---- remembered discs (file handles kept in IndexedDB; Chrome and Edge only) ----
+const db = new Promise((res) => {
+  try {
+    const r = indexedDB.open('gcw-discs', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('discs', { keyPath: 'name' });
+    r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+  } catch { res(null); }
+});
+const tx = async (mode, fn) => {
+  const d = await db; if (!d) return null;
+  return new Promise((res) => { const t = d.transaction('discs', mode); const q = fn(t.objectStore('discs')); t.oncomplete = () => res(q?.result); t.onerror = () => res(null); });
+};
+const remember = (name, handle) => tx('readwrite', (s) => s.put({ name, handle, time: Date.now() }));
+const forget = (name) => tx('readwrite', (s) => s.delete(name));
+const remembered = async () => ((await tx('readonly', (s) => s.getAll())) || []).sort((a, b) => b.time - a.time);
+
+// a disc's colours come from its name, so each game keeps its own look
+const hue = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
+const pretty = (name) => name.replace(/\.(iso|gcm|rvz|gcz|ciso|wia|dol|elf)$/i, '').replace(/\.nkit$/i, '').replace(/[_]+/g, ' ').replace(/\s*\((USA|Europe|Japan|En,[^)]*)\)/gi, '').trim();
+function paintDisc(el, name) {
+  el.style.setProperty('--h', hue(name));
+  el.querySelector('.label').textContent = pretty(name);
+}
+
+function card(name, sub, onPick, onRemove) {
+  const b = document.createElement('button'); b.className = 'disccard';
+  b.innerHTML = '<span class="mini"><span class="label"></span></span><span class="t"></span><span class="s"></span>';
+  paintDisc(b.querySelector('.mini'), name);
+  b.querySelector('.mini .label').textContent = '';
+  b.querySelector('.t').textContent = pretty(name); b.querySelector('.s').textContent = sub;
+  b.addEventListener('click', onPick);
+  if (onRemove) {
+    const x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Forget this disc';
+    x.addEventListener('click', (e) => { e.stopPropagation(); onRemove(); });
+    b.appendChild(x);
+  }
+  return b;
+}
+async function fillShelf() {
+  shelf.textContent = '';
+  shelf.appendChild(card('Your game…', 'Open a disc image from your computer', openFile));
+  for (const d of await remembered()) shelf.appendChild(card(d.name, 'Played before', () => pickHandle(d), async () => { await forget(d.name); fillShelf(); }));
+  shelf.appendChild(card('Test scene.dol', 'Built-in homebrew demo', () => insert({ name: 'Test scene.dol', url: 'testrom/gxtest.dol' })));
+  shelf.appendChild(card('CPU benchmark.dol', 'Built-in homebrew benchmark', () => insert({ name: 'CPU benchmark.dol', url: 'testrom/gxbench.dol' })));
+}
+async function openFile() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [h] = await showOpenFilePicker({ types: [{ description: 'GameCube discs and programs', accept: { 'application/octet-stream': ['.iso', '.gcm', '.rvz', '.gcz', '.ciso', '.wia', '.dol', '.elf'] } }] });
+      const file = await h.getFile();
+      remember(file.name, h).then(fillShelf);
+      insert({ file, name: file.name });
+    } catch (e) { if (e.name !== 'AbortError') $('file').click(); }
+  } else $('file').click();
+}
+async function pickHandle(d) {
+  try {
+    if ((await d.handle.queryPermission({ mode: 'read' })) !== 'granted' && (await d.handle.requestPermission({ mode: 'read' })) !== 'granted') return;
+    const file = await d.handle.getFile();
+    remember(d.name, d.handle);
+    insert({ file, name: file.name });
+  } catch { say('That file has moved or was deleted. Open it again.'); forget(d.name).then(fillShelf); }
+}
+// the header's file input also works while the intro is showing
+$('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && !intro.hidden) { e.stopImmediatePropagation(); insert({ file: f, name: f.name }); e.target.value = ''; } }, true);
+intro.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); intro.classList.add('drag'); });
+intro.addEventListener('dragleave', (e) => { e.stopPropagation(); intro.classList.remove('drag'); });
+intro.addEventListener('drop', async (e) => {
+  e.preventDefault(); e.stopPropagation(); intro.classList.remove('drag');
+  const item = e.dataTransfer.items?.[0];
+  const h = item?.getAsFileSystemHandle ? await item.getAsFileSystemHandle().catch(() => null) : null;
+  const f = e.dataTransfer.files[0] || (h && await h.getFile());
+  if (!f) return;
+  if (h && h.kind === 'file') remember(f.name, h).then(fillShelf);
+  insert({ file: f, name: f.name });
+});
+
+function say(t) { hint.textContent = t; hint.classList.remove('pop'); void hint.offsetWidth; hint.classList.add('pop'); }
+
+// ---- the disc goes in ----
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function insert(d) {
+  if (busy) return;
+  busy = true;
+  chosen = d;
+  intro.classList.remove('on', 'loaded');
+  const c = await gc;
+  if (c) await c.insert(d.name, hue(d.name));
+  intro.classList.add('loaded');
+  say(`${pretty(d.name)} is in. Press the glowing power button on the console.`);
+  busy = false;
+}
+
+// ---- power on ----
+async function powerOn() {
+  if (busy) return;
+  if (!chosen) { say('Choose a disc first.'); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
+  busy = true;
+  // full screen has to be asked for right inside the click
+  const stage = $('stage');
+  const fs = $('fsopt').checked && stage.requestFullscreen ? stage.requestFullscreen().catch(() => {}) : null;
+  intro.classList.add('on');
+  chime();
+  const c = await gc; c?.powerOn();
+  const file = chosen.file || await (await fetch(chosen.url)).blob();
+  window.gcw.load(file, chosen.name);      // boot while the light comes on, so the picture is ready
+  await wait(800);
+  document.body.classList.add('playing');  // the game view grows out of the console as it fades
+  intro.classList.add('zoom'); c?.zoomIn(1000);
+  showUi();
+  await wait(1000);
+  intro.hidden = true; c?.stop();
+  if (helpAuto()) setTimeout(openHelp, 1400);
+  await fs;
+}
+// in the play view the toolbar shows while the mouse moves, then fades away
+let uiTimer;
+function showUi() { document.body.classList.add('ui'); clearTimeout(uiTimer); uiTimer = setTimeout(() => document.body.classList.remove('ui'), 2500); }
+addEventListener('pointermove', () => { if (document.body.classList.contains('playing')) showUi(); });
+// ---- controller photo: every button and direction gets its key, joined by a line; keys light up when pressed ----
+const padCallouts = new Map();   // keyboard code -> callout group
+{
+  const NS = 'http://www.w3.org/2000/svg';
+  const OX = 200, OY = 48;         // where the photo sits in the drawing
+  const C = [  // photo x,y · label column ('l'/'r'/'t') and y (or x for 't') · key · code · name
+    [255, 70, 'l', 70, 'Q', 'KeyQ', 'L trigger'],
+    [322, 58, 'l', 140, '↑', 'ArrowUp', 'Stick up'],
+    [280, 100, 'l', 190, '←', 'ArrowLeft', 'Stick left'],
+    [364, 96, 'l', 240, '→', 'ArrowRight', 'Stick right'],
+    [322, 138, 'l', 290, '↓', 'ArrowDown', 'Stick down'],
+    [325, 268, 'l', 380, 'T', 'KeyT', 'D-pad up'],
+    [285, 306, 'l', 430, 'F', 'KeyF', 'D-pad left'],
+    [360, 298, 'l', 480, 'H', 'KeyH', 'D-pad right'],
+    [318, 336, 'l', 530, 'G', 'KeyG', 'D-pad down'],
+    [562, 228, 't', 620, 'Enter', 'Enter', 'Start / pause'],
+    [880, 175, 'r', 70, 'W', 'KeyW', 'R trigger'],
+    [945, 215, 'r', 130, 'D', 'KeyD', 'Z'],
+    [802, 195, 'r', 190, 'A', 'KeyA', 'Y'],
+    [865, 298, 'r', 250, 'S', 'KeyS', 'X'],
+    [770, 278, 'r', 310, 'X', 'KeyX', 'A'],
+    [662, 287, 'r', 370, 'Z', 'KeyZ', 'B'],
+    [565, 358, 'r', 470, 'I', 'KeyI', 'C-stick up'],
+    [528, 396, 'r', 520, 'J', 'KeyJ', 'C-stick left'],
+    [598, 386, 'r', 570, 'L', 'KeyL', 'C-stick right'],
+    [558, 418, 'r', 620, 'K', 'KeyK', 'C-stick down'],
+  ];
+  const root = $('callouts');
+  const el = (t, a, parent) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  for (const [px, py, side, pos, key, code, name] of C) {
+    const tx = OX + px, ty = OY + py;
+    const g = el('g', { class: 'c' }, root);
+    const w = Math.max(40, key.length * 14 + 18);
+    let kx, ky, lx, ly, nx, anchor;
+    if (side === 'l') { kx = 150 - w; ky = pos; lx = 150; ly = pos; nx = kx - 10; anchor = 'end'; }
+    else if (side === 'r') { kx = 1250; ky = pos; lx = 1250; ly = pos; nx = kx + w + 10; anchor = 'start'; }
+    else { kx = pos - w / 2; ky = 22; lx = pos; ly = 22 + 18; nx = kx + w + 10; anchor = 'start'; }
+    el('circle', { class: 'glow', cx: tx, cy: ty, r: 26 }, g);
+    el('path', { class: 'line', d: `M${lx} ${ly} L${tx} ${ty}` }, g);
+    el('circle', { class: 'dot', cx: tx, cy: ty, r: 6 }, g);
+    const k = el('g', { class: 'key' }, g);
+    el('rect', { x: kx, y: ky - 18, width: w, height: 36, rx: 8 }, k);
+    el('text', { class: 'kt', x: kx + w / 2, y: ky + 8 }, k).textContent = key;
+    el('text', { class: 'name', x: nx, y: ky + 7, 'text-anchor': anchor }, g).textContent = name;
+    padCallouts.set(code, g);
+  }
+}
+// ---- controls menu: shown when a game starts (unless turned off), reopened with the button or "?" ----
+const help = $('help');
+const helpAuto = () => { try { return localStorage.getItem('gcw-help-auto') !== '0'; } catch { return true; } };
+$('helpauto').checked = helpAuto();
+$('helpauto').addEventListener('change', (e) => { try { localStorage.setItem('gcw-help-auto', e.target.checked ? '1' : '0'); } catch { /* private mode */ } });
+function openHelp() { help.classList.remove('closing'); help.hidden = false; }
+function closeHelp() {   // fade and slide away, then hide
+  if (help.hidden || help.classList.contains('closing')) return;
+  help.classList.add('closing');
+  setTimeout(() => { help.hidden = true; help.classList.remove('closing'); }, 450);
+}
+$('helpbtn').addEventListener('click', openHelp);
+$('helpclose').addEventListener('click', closeHelp);
+help.addEventListener('click', (e) => { if (e.target === help) closeHelp(); });
+addEventListener('keydown', (e) => {
+  if (!help.hidden && e.key === 'Escape') { e.preventDefault(); closeHelp(); return; }
+  if (e.key === '?' && document.body.classList.contains('playing')) { help.hidden ? openHelp() : closeHelp(); return; }
+  if (!help.hidden) { padCallouts.get(e.code)?.classList.add('on'); if (e.code === 'Enter') e.preventDefault(); }
+}, true);
+addEventListener('keyup', (e) => padCallouts.get(e.code)?.classList.remove('on'), true);
+addEventListener('blur', () => { for (const g of padCallouts.values()) g.classList.remove('on'); });
+$('more').addEventListener('click', () => document.body.classList.toggle('panel'));
+$('fsbtn').addEventListener('click', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
+$('skip').addEventListener('click', () => { intro.hidden = true; });
+$('stage').addEventListener('dblclick', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
+$('eject').addEventListener('click', () => location.reload());
+
+// ---- small sounds, synthesized (nothing copied) ----
+let ac;
+const audio = () => (ac ||= new AudioContext());
+function click(freq) {
+  try {
+    const a = audio(), o = a.createOscillator(), g = a.createGain();
+    o.type = 'square'; o.frequency.value = freq; g.gain.setValueAtTime(0.05, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.08);
+    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.09);
+  } catch { /* no sound */ }
+}
+function chime() {
+  try {
+    const a = audio(), t = a.currentTime;
+    [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = i % 2 ? 'triangle' : 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + i * 0.09); g.gain.linearRampToValueAtTime(0.09, t + i * 0.09 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.09 + 1.2);
+      o.connect(g).connect(a.destination); o.start(t + i * 0.09); o.stop(t + i * 0.09 + 1.3);
+    });
+  } catch { /* no sound */ }
+}
+
+if (new URLSearchParams(location.search).has('classic')) intro.hidden = true;
+fillShelf();
