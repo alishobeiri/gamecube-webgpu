@@ -97,7 +97,10 @@ export async function createConsole(host, { onPower, tag }) {
   let pulse = false, on = false;
   const resize = () => {
     const w = host.clientWidth, h = host.clientHeight;
-    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false); camera.aspect = w / h;
+    // keep the console's width in view on tall (phone) screens: fix the horizontal angle, not the vertical
+    camera.fov = Math.max(30, 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(19)) / camera.aspect) * 180 / Math.PI);
+    camera.updateProjectionMatrix();
   };
   new ResizeObserver(resize).observe(host); resize();
 

@@ -53,6 +53,7 @@ async function fillShelf() {
   shelf.textContent = '';
   shelf.appendChild(card('Your game…', 'Open a disc image from your computer', openFile));
   for (const d of await remembered()) shelf.appendChild(card(d.name, 'Played before', () => pickHandle(d), async () => { await forget(d.name); fillShelf(); }));
+  shelf.appendChild(card('Super Methane Brothers.dol', 'Free game (GPL) · 1–2 players', () => insert({ name: 'Super Methane Brothers.dol', url: 'games/methane/methane.dol' })));
   shelf.appendChild(card('Test scene.dol', 'Built-in homebrew demo', () => insert({ name: 'Test scene.dol', url: 'testrom/gxtest.dol' })));
   shelf.appendChild(card('CPU benchmark.dol', 'Built-in homebrew benchmark', () => insert({ name: 'CPU benchmark.dol', url: 'testrom/gxbench.dol' })));
 }
@@ -123,7 +124,7 @@ async function powerOn() {
   showUi();
   await wait(1000);
   intro.hidden = true; c?.stop();
-  if (helpAuto()) setTimeout(openHelp, 1400);
+  if (helpAuto() && !matchMedia('(pointer:coarse)').matches) setTimeout(openHelp, 1400);   // keyboard help; phones get the touch pad
   await fs;
 }
 // in the play view the toolbar shows while the mouse moves, then fades away
@@ -228,3 +229,39 @@ function chime() {
 
 if (new URLSearchParams(location.search).has('classic')) intro.hidden = true;
 fillShelf();
+
+// ---- on-screen controller for touch screens (shown in the play view) ----
+{
+  const tp = document.createElement('div'); tp.id = 'touchpad';
+  tp.innerHTML = `
+    <div class="tl"><button data-b="L">L</button><button data-b="Z" class="z">Z</button></div>
+    <div class="tr"><button data-b="R">R</button></div>
+    <div class="stick" data-stick="M"><div class="knob"></div></div>
+    <div class="btns"><button data-b="Y" class="y">Y</button><button data-b="X" class="x">X</button><button data-b="A" class="a">A</button><button data-b="B" class="b">B</button></div>
+    <button data-b="Start" class="start">Start</button>
+    <div class="stick small" data-stick="C"><div class="knob"></div></div>`;
+  document.body.appendChild(tp);
+  const set = (n, v) => window.gcw?.setTouch(n, v);
+  for (const b of tp.querySelectorAll('button[data-b]')) {
+    const n = b.dataset.b;
+    const up = () => { b.classList.remove('on'); set(n, 0); };
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on'); set(n, 1); navigator.vibrate?.(8); });
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  }
+  for (const st of tp.querySelectorAll('.stick')) {   // analog stick: distance from the centre sets how far it is pushed
+    const p = st.dataset.stick, knob = st.querySelector('.knob');
+    const move = (e) => {
+      const r = st.getBoundingClientRect(), R = r.width / 2;
+      let dx = (e.clientX - r.left - R) / R, dy = (e.clientY - r.top - R) / R;
+      const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+      knob.style.transform = `translate(${dx * R * 0.6}px, ${dy * R * 0.6}px)`;
+      set(p + 'R', Math.max(0, dx)); set(p + 'L', Math.max(0, -dx)); set(p + 'D', Math.max(0, dy)); set(p + 'U', Math.max(0, -dy));
+    };
+    const end = () => { knob.style.transform = ''; for (const d of 'RLDU') set(p + d, 0); };
+    st.addEventListener('pointerdown', (e) => { e.preventDefault(); st.setPointerCapture(e.pointerId); move(e); });
+    st.addEventListener('pointermove', (e) => { if (st.hasPointerCapture(e.pointerId)) move(e); });
+    st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
+  }
+  // a game controller takes over: hide the touch one
+  addEventListener('gamepadconnected', () => document.body.classList.add('haspad'));
+}

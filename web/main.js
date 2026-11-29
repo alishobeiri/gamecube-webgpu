@@ -417,5 +417,5 @@ if (params.has('cpu')) $('cpu').value = params.get('cpu');
 if (params.has('ir')) $('ir').value = params.get('ir');
 if (params.has('uncap')) $('uncap').checked = true;
 if (params.has('dual')) $('dual').checked = params.get('dual') !== '0';  // on by default; ?dual=0 turns it off
-window.gcw = { instances, S, load, loadUrl, cmp };   // for debugging from the console
+window.gcw = { instances, S, load, loadUrl, cmp, setTouch };   // for debugging from the console
 start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); });

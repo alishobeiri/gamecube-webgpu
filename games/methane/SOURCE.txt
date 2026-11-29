@@ -1,0 +1,4 @@
+Super Methane Brothers, GameCube port (release_1) by Infact, from the game by Mark Page (rombust).
+Licence: GNU GPL v2 (see COPYING). Unmodified binary from
+https://github.com/carstene1ns/super-methane-brothers/releases/tag/release_1
+Source code: https://github.com/carstene1ns/super-methane-brothers-gx

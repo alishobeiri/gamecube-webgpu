@@ -84,6 +84,38 @@
   #help .foot { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin:10px 0 0; color:var(--dim); font-size:12px; }
   #help .foot label { display:flex; gap:6px; align-items:center; }
   #helpclose { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; padding:8px 18px; }
+  /* ---- touch controller (phones and tablets, in the play view) ---- */
+  #touchpad { display:none; }
+  @media (pointer:coarse) {
+    body.playing:not(.haspad) #touchpad { display:block; position:fixed; z-index:6; left:0; right:0; bottom:0; height:min(42vh, 300px); pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none; }
+    body.playing:not(.haspad) #stage { padding-top:8px; width:min(100vw, calc((58vh - 24px) * 4 / 3)); }
+    body.playing header { top:6px; left:6px; right:6px; translate:none; width:auto; max-width:none; overflow-x:auto; gap:6px; padding:6px 8px; }
+    body.playing header button, body.playing header select { padding:4px 8px; font-size:12px; white-space:nowrap; }
+    body.playing #stats { display:none; }
+    body.playing:not(.ui) header:not(:hover) { translate:0 -12px; }
+  }
+  #touchpad > * { pointer-events:auto; position:absolute; }
+  #touchpad button { width:56px; height:56px; border-radius:50%; padding:0; border:2px solid #ffffff30; background:#ffffff18; color:#fff; font:700 17px system-ui, sans-serif; touch-action:none; }
+  #touchpad button.on { filter:brightness(1.5); transform:scale(.92); }
+  #touchpad .stick { left:14px; bottom:64px; width:120px; height:120px; border-radius:50%; background:#ffffff12; border:2px solid #ffffff26; touch-action:none; }
+  #touchpad .stick .knob { position:absolute; left:50%; top:50%; width:58px; height:58px; margin:-29px; border-radius:50%; background:radial-gradient(circle at 40% 35%, #d6d3e6, #8c88a6); box-shadow:0 4px 10px #0008; pointer-events:none; }
+  #touchpad .stick.small { left:50%; margin-left:-50px; bottom:22px; width:64px; height:64px; }
+  #touchpad .stick.small .knob { width:30px; height:30px; margin:-15px; background:radial-gradient(circle at 40% 35%, #ffe27a, #d9a21c); }
+  #touchpad .btns { right:6px; bottom:40px; width:160px; height:170px; }
+  #touchpad .btns button { position:absolute; }
+  #touchpad .btns .a { width:74px; height:74px; left:38px; top:54px; background:#2fbf71cc; font-size:22px; }
+  #touchpad .btns .b { width:46px; height:46px; left:0; top:118px; background:#e5484dcc; }
+  #touchpad .btns .x { width:44px; height:62px; right:0; top:44px; border-radius:22px; }
+  #touchpad .btns .y { width:62px; height:44px; left:44px; top:2px; border-radius:22px; }
+  #touchpad .start { left:50%; margin-left:-50px; bottom:112px; width:64px !important; height:30px !important; border-radius:15px !important; font-size:12px !important; }
+  #touchpad .tl { left:14px; top:6px; display:flex; gap:8px; } #touchpad .tr { right:14px; top:6px; }
+  #touchpad .tl button, #touchpad .tr button { width:84px; height:40px; border-radius:12px; }
+  #touchpad .tl .z { width:52px; background:#7b5cffaa; }
+  @media (pointer:coarse) and (orientation:landscape) {
+    body.playing:not(.haspad) #touchpad { top:0; height:auto; }
+    body.playing:not(.haspad) #stage { width:min(calc(100vw - 420px), calc((100vh - 16px) * 4 / 3)); }
+    body.playing header { top:12px; bottom:auto; }
+  }
   /* ---- full screen play ---- */
   #stage:fullscreen { max-width:none; width:100vw; height:100vh; background:#000; display:flex; align-items:center; justify-content:center; }
   #stage:fullscreen #views { width:min(100vw, calc(100vh * 4 / 3)); }
@@ -163,6 +195,7 @@
   #ui { text-align:center; padding:0 16px 22px; }
   #ui h2 { margin:0 0 10px; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:#a89ff0; font-weight:600; }
   #shelf { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  @media (max-width:600px) { .disccard { width:100%; max-width:340px; } }
   .disccard { position:relative; display:grid; grid-template-columns:auto 1fr; grid-template-rows:auto auto; column-gap:10px; text-align:left; align-items:center;
     background:#ffffff0d; border:1px solid #ffffff1f; border-radius:12px; padding:10px 14px 10px 10px; min-width:200px; max-width:260px; transition: transform .15s, background .15s; }
   .disccard:hover { transform: translateY(-3px); background:#ffffff1a; border-color:#8f7cff; }
@@ -177,6 +210,7 @@
   #hint { color:#bdb6ee; margin:14px 0 6px; min-height:1.4em; }
   #hint.pop { animation: pop .4s; }
   @keyframes pop { 40% { transform: scale(1.06); color:#fff; } }
+  #ui .credit { color:var(--dim); font-size:11px; margin:10px 0 0; opacity:.8; } #ui .credit a { color:inherit; }
   #ui .row { color:var(--dim); font-size:12px; margin:0; }
   #ui .row label { display:inline-flex; gap:6px; align-items:center; }
   button.link { background:none; border:0; padding:0; color:var(--dim); text-decoration:underline; }
@@ -237,6 +271,7 @@
   <div id="ui">
     <h2>Choose a disc</h2>
     <div id="shelf"></div>
+    <p class="credit">Super Methane Brothers © Mark Page / Apache Software, GameCube port by Infact, free under the <a href="games/methane/COPYING">GPL</a> (<a href="https://github.com/carstene1ns/super-methane-brothers-gx">source</a>).</p>
     <p id="hint">Pick a disc, or drop a file onto the console. Drag the console to turn it.</p>
     <p class="row"><label><input id="fsopt" type="checkbox" checked> Play full screen</label> · <button id="skip" class="link">Skip to the classic view</button></p>
   </div>
