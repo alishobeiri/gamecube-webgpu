@@ -142,6 +142,15 @@ dispatch) is included but off by default (`?jitoff=32` turns it on): it was corr
 because exits from a region must write back every register any member may change. Batching FIFO
 hand-overs and following more calls per block were also measured and gave no gain.
 
+Fifth round, same replay: 72–80 % → 85–98 % (about 60 fps most of the time). Interpreter calls in the
+brawl went from ~500,000/s to ~18,000/s: every remaining call had become expensive because cached
+registers are written back and reloaded around it. Newly translated: `cror` and the other CR logic
+ops, `dcbf` (direct helper that only invalidates translated code), `frsp`, `fsel`, `stfiwx`,
+`frsqrte`/`fres` (Dolphin's bit-exact estimates, FPSCR not updated), `mfspr`/`mtspr` for registers
+that are plain storage in Dolphin (LR, CTR, GQR0–7, SPRG0–3, SRR0/1, DAR, DSISR) and `mftb`. Loads
+and stores based on r1/r2/r13 (stack and small-data areas, EABI) address RAM directly
+(`?jitoff=64` turns that off).
+
 The CPU benchmark (`gxbench.dol`, no picture) went from 57 % to 85 % with the new translator features
 in the same session. The remaining time in matches is mostly outside the translated game code
 (Dolphin's graphics command processing and our WebGPU command stream), not the interpreter.
