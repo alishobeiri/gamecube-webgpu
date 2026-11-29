@@ -56,6 +56,7 @@
 #include "Core/PowerPC/MMU.h"
 #include "Core/PowerPC/PPCAnalyst.h"
 #include "Core/PowerPC/PPCTables.h"
+#include <fmt/format.h>
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/System.h"
 
@@ -107,7 +108,7 @@ struct Block
 constexpr u32 HOT_THRESHOLD = 24;   // runs before a block is queued for translation
 constexpr size_t BATCH_BLOCKS = 32; // translate at once when this many are waiting
 constexpr u32 BATCH_SLICES = 12;
-constexpr size_t MAX_REGION = 4;    // blocks per region function    // ... or when the oldest has waited this many time slices
+size_t MAX_REGION = 4;    // blocks per region function    // ... or when the oldest has waited this many time slices
 
 PowerPC::PowerPCState* s_ppc;
 Interpreter* s_interp;
@@ -128,8 +129,10 @@ bool s_direct_abi = true;
 // tail-call it while the time slice lasts, instead of returning to C++ for every block.
 bool s_chain = true;  // switched off if the browser rejects tail calls
 u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback variant)
+bool s_chain_stats = false;
+bool s_prof_names = false;  // ?jitoff=512 (profiling): name functions after their block, log blocks to /blocks.txt  // count chain misses (?jitoff=256); off: the counters share a cache line with the GPU thread
 u32 s_gp_batch = 256;  // gather pipe bytes collected before the FIFO hand-over (?jitoff=128: 32)
-bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true, s_regions = false;
+bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true, s_regions = true;
 }  // namespace
 
 // ---- helpers the generated WebAssembly imports (plain C names, kept alive for the page) ----------
@@ -1259,11 +1262,11 @@ public:
   // pc in T0: when time is left and nothing is pending, tail-call the next block if it exists
   void Chain()
   {
-    get(CONT); op(0x45);
-    If(); A(addr(&gcw::g_shared.chain_stats[0])); A(addr(&gcw::g_shared.chain_stats[0])); ld32(); I32(1); op(0x6A); st32(); End();
+    if (s_chain_stats) { get(CONT); op(0x45);
+    If(); A(addr(&gcw::g_shared.chain_stats[0])); A(addr(&gcw::g_shared.chain_stats[0])); ld32(); I32(1); op(0x6A); st32(); End(); }
     get(CONT);
     If();
-    A(addr(&gcw::g_shared.chain_stats[1])); A(addr(&gcw::g_shared.chain_stats[1])); ld32(); I32(1); op(0x6A); st32();  // attempts
+    if (s_chain_stats) { A(addr(&gcw::g_shared.chain_stats[1])); A(addr(&gcw::g_shared.chain_stats[1])); ld32(); I32(1); op(0x6A); st32(); }  // attempts
     get(T0); I32(2); op(0x76); I32(JitBaseBlockCache::FAST_BLOCK_MAP_FALLBACK_MASK); op(0x71); I32(2); op(0x74);
     I32(s_fast_map); op(0x6A); ld32(); tee(M0);
     If();
@@ -1455,6 +1458,7 @@ public:
     }
     out[n++] = o.pc + 4;  // conditional bclr/bcctr falling through, mtmsr, sc, ...
   }
+  bool op_fb[4096] = {};  // profiling: which ops of the last block fell back to the interpreter
   void BodyOps(const Block& blk)
   {
     for (u32 i = 0; i < blk.nops; i++)
@@ -1482,6 +1486,7 @@ public:
         std::memcpy(sd, dirty, sizeof(sd)); std::memcpy(sfd, fdirty, sizeof(sfd)); std::memcpy(scd, cdirty, sizeof(scd));
         const bool ok_inline = Inline(o, blk);
         direct = false;
+        if (pass2 && i < 4096) op_fb[i] = !ok_inline;
         if (ok_inline)
           inline_ops++;
         else
@@ -1527,6 +1532,23 @@ public:
   explicit WasmJit(Core::System& system) : JitBase(system), m_block_cache(*this) {}
   ~WasmJit() override { FreeEverything(); s_jit = nullptr; }
 
+  // translator features (?jitoff bits); read again on every cache clear, e.g. after a state load
+  void ReadOptions()
+  {
+    s_chain = m_block_cache.GetEntryPoints() == nullptr &&  // only the fallback map layout is handled
+              !(gcw::g_shared.jit_off & 2);
+    s_fast_ram = !(gcw::g_shared.jit_off & 1);
+    s_gp_batch = (gcw::g_shared.jit_off & 128) ? 32 : 256;
+    s_chain_stats = (gcw::g_shared.jit_off & 256) != 0;
+    s_prof_names = (gcw::g_shared.jit_off & 512) != 0;
+    MAX_REGION = (gcw::g_shared.jit_off & 1024) ? ((gcw::g_shared.jit_off & 2048) ? 32 : 8) : ((gcw::g_shared.jit_off & 2048) ? 16 : 4);
+    s_fast_psq = !(gcw::g_shared.jit_off & 4);
+    s_cache_cr = !(gcw::g_shared.jit_off & 8);
+    s_lazy_regs = !(gcw::g_shared.jit_off & 16);
+    s_regions = !(gcw::g_shared.jit_off & 32);  // regions: several blocks per function (?jitoff=32 turns them off)
+    s_direct_abi = !(gcw::g_shared.jit_off & 64);
+  }
+
   bool Init() override
   {
     if (!CheckValidity())
@@ -1556,15 +1578,7 @@ public:
     s_fast_map = static_cast<u32>(reinterpret_cast<uintptr_t>(m_block_cache.GetFastBlockMapFallback()));
     gcw::g_shared.dbg_pc_ptr = static_cast<u32>(reinterpret_cast<uintptr_t>(&m_ppc_state.pc));
     gcw::g_shared.dbg_ram_ptr = s_ram_base;
-    s_chain = m_block_cache.GetEntryPoints() == nullptr &&  // only the fallback map layout is handled
-              !(gcw::g_shared.jit_off & 2);
-    s_fast_ram = !(gcw::g_shared.jit_off & 1);
-    s_gp_batch = (gcw::g_shared.jit_off & 128) ? 32 : 256;
-    s_fast_psq = !(gcw::g_shared.jit_off & 4);
-    s_cache_cr = !(gcw::g_shared.jit_off & 8);
-    s_lazy_regs = !(gcw::g_shared.jit_off & 16);
-    s_regions = (gcw::g_shared.jit_off & 32) != 0;
-    s_direct_abi = !(gcw::g_shared.jit_off & 64);  // experimental, off by default: ?jitoff=32 turns it ON
+    ReadOptions();
     m_reset_table = true;
     gcw::g_shared.jit_blocks = 0;
     gcw::g_shared.jit_modules = 0;
@@ -1579,6 +1593,7 @@ public:
   {
     m_block_cache.Clear();
     RefreshConfig();
+    ReadOptions();
     Host_JitCacheInvalidation();
   }
 
@@ -1950,6 +1965,14 @@ private:
       }
       code.uleb(gen.c.b.size());
       code.append(gen.c);
+      if (s_prof_names)
+      {
+        std::string line = fmt::format("{:08x} {}:", blk->start, blk->nops);
+        for (u32 k = 0; k < blk->nops; k++)
+          line += fmt::format(" {}{}", PPCTables::GetInstructionName(UGeckoInstruction{blk->ops[k].inst}, blk->ops[k].pc),
+                              k < 4096 && gen.op_fb[k] ? "*" : "");
+        if (FILE* f = std::fopen("/blocks.txt", "a")) { std::fprintf(f, "%s\n", line.c_str()); std::fclose(f); }
+      }
     }
 
     W m;
@@ -2011,6 +2034,19 @@ private:
       m.section(7, ex);
     }
     m.section(10, code);
+    if (s_prof_names)
+    {
+      W nm;  // name section: function names b<pc> for profilers
+      nm.uleb(batch.size());
+      for (size_t i = 0; i < batch.size(); i++)
+      {
+        char name[16];
+        std::snprintf(name, sizeof(name), "b%08x", batch[i]->start);
+        nm.uleb(FN_COUNT + i); nm.str(name);
+      }
+      W body; body.str("name"); body.byte(1); body.uleb(nm.b.size()); body.append(nm);
+      m.section(0, body);
+    }
 
     std::vector<int> indices(batch.size());
     const bool ok = gcw_jit_instantiate(m.b.data(), static_cast<int>(m.b.size()),

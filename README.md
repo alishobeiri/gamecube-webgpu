@@ -138,7 +138,7 @@ has been written so far (`?jitoff=16` turns that off).
 Fourth round: a repeatable benchmark (Dolphin save states replayed in the page; see `savestate` /
 `loadstate` host commands) on a four-player brawl on Princess Peach's Castle: about 72–80 %. An
 experimental region compiler (several blocks per WebAssembly function, joined by a `br_table`
-dispatch) is included but off by default (`?jitoff=32` turns it on): it was correct but not faster,
+dispatch) was added, off at first (now on by default, see the seventh round): it was correct but not faster then,
 because exits from a region must write back every register any member may change. Batching FIFO
 hand-overs and following more calls per block were also measured and gave no gain.
 
@@ -163,6 +163,15 @@ applied by `build.sh`; the CPU loop and idle skips hand over anything left). Han
 (results) and 9 % -> 2 % (brawl); results screen 56-60 % -> 65-72 %, brawl 70-71 % -> 74-79 % on the
 same machine and run. `?jitoff=128` goes back to 32-byte hand-overs. The CPU thread now spends ~95 %
 of its time in translated game code, spread thinly across many functions.
+
+Seventh round. A/B tests now run in a separate Chrome driven over the DevTools protocol (one boot,
+the translator options switched between state loads, several 6-second windows each; ±1 point).
+The region compiler, measured that way, is faster now: results screen 72 % -> 79 %, brawl 80-87 % ->
+87-90 %, so it is on by default (`?jitoff=32` turns it off); 4 blocks per region beat 8, 16 and 32.
+Chain-miss counters are off unless `?jitoff=256` (they shared a cache line with the GPU thread's
+marker). Profiling (`?jitoff=512` names translated functions after their block) shows ~93 % of the
+CPU thread in translated code spread over ordinary integer code; byte swaps cost ~0.2 ns per access;
+Chrome's baseline wasm compiler costs ~4 points on the long tail of warm blocks (not under our control).
 
 ## What does not work / is missing
 
