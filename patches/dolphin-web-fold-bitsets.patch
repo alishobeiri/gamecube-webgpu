@@ -1,0 +1,118 @@
+diff --git a/Source/Core/Common/LazyMemoryRegionBitSet.cpp b/Source/Core/Common/LazyMemoryRegionBitSet.cpp
+index 89f707daa0..5315eda964 100644
+--- a/Source/Core/Common/LazyMemoryRegionBitSet.cpp
++++ b/Source/Core/Common/LazyMemoryRegionBitSet.cpp
+@@ -10,8 +10,47 @@
+ 
+ namespace Common
+ {
+-LazyMemoryRegionBitSet::LazyMemoryRegionBitSet(size_t bits) : m_bits(bits), m_valid(Create(bits))
++size_t LazyMemoryRegionBitSet::FoldedSize(size_t bits)
+ {
++#ifdef __EMSCRIPTEN__
++  constexpr size_t FOLD_ABOVE = size_t(1) << 28;  // fold bit sets larger than 32 MiB
++  constexpr size_t FOLDED_BITS = size_t(1) << 24; // to 2 MiB: one bit per word of a 64 MiB window
++  if (bits > FOLD_ABOVE)
++    return FOLDED_BITS;
++#endif
++  return bits;
++}
++
++LazyMemoryRegionBitSet::LazyMemoryRegionBitSet(size_t bits)
++    : m_fold_mask(FoldedSize(bits) != bits ? FoldedSize(bits) - 1 : ~size_t(0)),
++      m_bits(FoldedSize(bits)), m_valid(Create(FoldedSize(bits)))
++{
++}
++
++template <typename F>
++void LazyMemoryRegionBitSet::ForFolded(size_t bits_start, size_t bits_end, F f)
++{
++  if (m_fold_mask == ~size_t(0))
++    return f(bits_start, bits_end);
++  if (bits_start >= bits_end)
++    return;
++  if (bits_end - bits_start >= m_bits)
++    return f(0, m_bits);
++  const size_t s = bits_start & m_fold_mask, e = ((bits_end - 1) & m_fold_mask) + 1;
++  if (s < e)
++    return f(s, e);
++  f(s, m_bits);
++  f(0, e);
++}
++
++void LazyMemoryRegionBitSet::SetBits(size_t bits_start, size_t bits_end)
++{
++  ForFolded(bits_start, bits_end, [this](size_t s, size_t e) { SetBitsRaw(s, e); });
++}
++
++void LazyMemoryRegionBitSet::ClearBits(size_t bits_start, size_t bits_end)
++{
++  ForFolded(bits_start, bits_end, [this](size_t s, size_t e) { ClearBitsRaw(s, e); });
+ }
+ 
+ bool LazyMemoryRegionBitSet::Create(size_t bits)
+@@ -39,7 +78,7 @@ void LazyMemoryRegionBitSet::CheckBitIndicesWriteable(size_t bits_start, size_t
+   m_region.EnsureMemoryPagesWritable(start_byte, end_byte - start_byte);
+ }
+ 
+-void LazyMemoryRegionBitSet::SetBits(size_t bits_start, size_t bits_end)
++void LazyMemoryRegionBitSet::SetBitsRaw(size_t bits_start, size_t bits_end)
+ {
+   if (bits_start >= bits_end)
+     return;
+@@ -66,7 +105,7 @@ void LazyMemoryRegionBitSet::SetBits(size_t bits_start, size_t bits_end)
+     m_pointer[bits_end / 32] |= extra_last_word;
+ }
+ 
+-void LazyMemoryRegionBitSet::ClearBits(size_t bits_start, size_t bits_end)
++void LazyMemoryRegionBitSet::ClearBitsRaw(size_t bits_start, size_t bits_end)
+ {
+   if (bits_start >= bits_end)
+     return;
+diff --git a/Source/Core/Common/LazyMemoryRegionBitSet.h b/Source/Core/Common/LazyMemoryRegionBitSet.h
+index f075f12c7a..8ffa8a7537 100644
+--- a/Source/Core/Common/LazyMemoryRegionBitSet.h
++++ b/Source/Core/Common/LazyMemoryRegionBitSet.h
+@@ -24,12 +24,14 @@ public:
+ 
+   bool TestBit(size_t bit) const
+   {
++    bit &= m_fold_mask;
+     CheckBitIndexReadable(bit);
+     return (m_pointer[bit / 32] & (1 << (bit % 32))) != 0;
+   }
+ 
+   void SetBit(size_t bit)
+   {
++    bit &= m_fold_mask;
+     CheckBitIndexWriteable(bit);
+     m_region.EnsureMemoryPageWritable(bit / 8);
+     m_pointer[bit / 32] |= (1 << (bit % 32));
+@@ -37,6 +39,7 @@ public:
+ 
+   void ClearBit(size_t bit)
+   {
++    bit &= m_fold_mask;
+     CheckBitIndexWriteable(bit);
+     m_region.EnsureMemoryPageWritable(bit / 8);
+     m_pointer[bit / 32] &= ~(1 << (bit % 32));
+@@ -51,10 +54,19 @@ public:
+ private:
+   LazyMemoryRegion m_region;
+   u32* m_pointer;
++  // Web build: there is no virtual memory, so a "lazy" region is real memory. Bit sets that span the
++  // whole 4 GiB address space (128 MiB each) are folded onto a small window instead: bit i lives at
++  // i & m_fold_mask. Everywhere else the mask is all ones and nothing changes.
++  size_t m_fold_mask = ~size_t(0);
+   size_t m_bits;
+   bool m_valid;
+ 
+   bool Create(size_t bits);
++  static size_t FoldedSize(size_t bits);
++  void SetBitsRaw(size_t bits_start, size_t bits_end);
++  void ClearBitsRaw(size_t bits_start, size_t bits_end);
++  template <typename F>
++  void ForFolded(size_t bits_start, size_t bits_end, F f);
+ 
+   void CheckBitIndexReadable(size_t bit) const
+   {

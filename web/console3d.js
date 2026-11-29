@@ -185,6 +185,6 @@ export async function createConsole(host, { onPower, tag }) {
       const dir = camera.position.clone().sub(center).normalize();
       zoom = { t0: performance.now(), ms, from: camera.position.clone(), to: center.clone().add(dir.multiplyScalar(radius * 1.1)) };
     },
-    stop() { running = false; renderer.setAnimationLoop(null); renderer.dispose(); },
+    stop() { running = false; renderer.setAnimationLoop(null); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); },
   };
 }

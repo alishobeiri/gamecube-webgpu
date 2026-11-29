@@ -55,6 +55,7 @@ createDolphin({
   print: (s) => post({ t: 'log', s }),
   printErr: (s) => post({ t: 'log', s, err: true }),
   onNotify: (kind, text) => post({ t: 'notify', kind, text }),
+  onAbort: (what) => post({ t: 'log', s: 'ABORT ' + what + '\n' + new Error().stack, err: true }),
 }).then((mod) => {
   M = mod;
   post({ t: 'memory', buffer: M.wasmMemory.buffer, shared: M._gc_shared(), audio: M._gc_audio() });
