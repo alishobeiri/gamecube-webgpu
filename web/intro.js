@@ -117,13 +117,16 @@ async function powerOn() {
   chime();
   const c = await gc; c?.powerOn();
   const file = chosen.file || await (await fetch(chosen.url)).blob();
-  window.gcw.load(file, chosen.name);      // boot while the light comes on, so the picture is ready
+  // on phones, free the 3D scene before the emulator takes its memory; computers boot right away
+  const phone = matchMedia('(pointer:coarse)').matches;
+  if (!phone) window.gcw.load(file, chosen.name);
   await wait(800);
   document.body.classList.add('playing');  // the game view grows out of the console as it fades
   intro.classList.add('zoom'); c?.zoomIn(1000);
   showUi();
   await wait(1000);
   intro.hidden = true; c?.stop();
+  if (phone) window.gcw.load(file, chosen.name);
   if (helpAuto() && !matchMedia('(pointer:coarse)').matches) setTimeout(openHelp, 1400);   // keyboard help; phones get the touch pad
   await fs;
 }

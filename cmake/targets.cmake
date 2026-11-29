@@ -41,7 +41,7 @@ target_link_options(gcweb PRIVATE
   -pthread -O2
   -sPROXY_TO_PTHREAD=1 -sEXIT_RUNTIME=0
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createDolphin -sENVIRONMENT=worker
-  -sINITIAL_MEMORY=671088640 -sALLOW_MEMORY_GROWTH=0
+  -sINITIAL_MEMORY=335544320 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=1073741824 -sIMPORTED_MEMORY=1
   -sSTACK_SIZE=4194304 -sDEFAULT_PTHREAD_STACK_SIZE=4194304
   -sALLOW_TABLE_GROWTH=1 -Wl,--wrap=mmap
   # our WebAssembly translator CPU core answers JitInterface::InitJitCore for its own id (src/WasmJit.cpp)

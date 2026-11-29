@@ -140,7 +140,9 @@ class Instance {
     this.canvas = document.createElement('canvas'); this.canvas.width = 640; this.canvas.height = 480;
     const tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = label;
     view.append(this.canvas, tag); $('views').appendChild(view); this.view = view;
-    this.worker = new Worker(new URL('./host-worker.js', import.meta.url), { type: 'module' });
+    const wurl = new URL('./host-worker.js', import.meta.url);
+    wurl.searchParams.set('mem', String(memoryMiB()));
+    this.worker = new Worker(wurl, { type: 'module' });
     this.readyPromise = new Promise((res) => { this._res = res; });
     this.worker.onmessage = (e) => this.onMessage(e.data);
     this.worker.onerror = (e) => log(`[${label}] worker error: ${e.message}`);
@@ -217,6 +219,13 @@ class Instance {
   destroy() { if (this.gpu) this.gpu.destroy(); this.worker.terminate(); this.view.remove(); }
 }
 
+// Emulator memory: 640 MiB on computers, 448 MiB on phones and tablets (whose browsers kill tabs that
+// take too much); ?mem=N overrides.
+function memoryMiB() {
+  if (params.has('mem')) return +params.get('mem');
+  return matchMedia('(pointer:coarse)').matches ? 448 : 640;
+}
+
 // ------------------------------------------------------------------ comparison view
 // Both instances run in lockstep: each shows frame N and waits. When both pictures are here they are
 // compared pixel by pixel, the result is shown, and both are released to draw frame N+1.
@@ -281,6 +290,7 @@ async function start() {
 }
 function load(file, name) {
   current = { file, name };
+  if (!started) { started = true; start(); }   // first game: start the emulator now (it boots `current`)
   setTimeout(refreshSlots, 0);
   $('drop').style.display = 'none';
   $('info').textContent = 'Starting ' + name + '…';
@@ -464,4 +474,8 @@ $('diagbtn').addEventListener('click', async () => {
   setTimeout(() => { $('diagbtn').textContent = '📋 Copy diagnostics'; }, 2500);
 });
 window.gcw = { instances, S, load, loadUrl, cmp, setTouch, fallBack };   // for debugging from the console
-start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); });
+// The console intro shows first; the emulator (and its memory) is started only when a game is loaded,
+// so phones never hold both the 3D scene and the emulator. The classic view starts it straight away.
+let started = false;
+const introUp = document.getElementById('intro') && !params.has('classic') && !params.has('demo') && !params.has('bench');
+if (!introUp) { started = true; start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); }); }

@@ -51,7 +51,12 @@ self.onmessage = (e) => {
   }
 };
 
+// The page picks the memory size (phones get less); it can still grow up to 1 GiB if a game needs it.
+const memMiB = Math.max(320, Math.min(1024, +new URL(self.location.href).searchParams.get('mem') || 640));
+const wasmMemory = new WebAssembly.Memory({ initial: memMiB * 16, maximum: 1024 * 16, shared: true });
+
 createDolphin({
+  wasmMemory,
   print: (s) => post({ t: 'log', s }),
   printErr: (s) => post({ t: 'log', s, err: true }),
   onNotify: (kind, text) => post({ t: 'notify', kind, text }),
