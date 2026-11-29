@@ -48,6 +48,7 @@
   <label class="opt">CPU <select id="cpu"><option value="0">Interpreter</option><option value="5">Cached interpreter</option><option value="6" selected>WebAssembly translator</option></select></label>
   <label class="opt"><input id="dual" type="checkbox" checked> Graphics on its own thread</label>
   <label class="opt"><input id="uncap" type="checkbox"> No speed limit</label>
+  <span class="opt" style="display:flex;gap:6px;align-items:center"><select id="slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><button id="save" disabled title="Save state (F5)">Save state</button><button id="loadst" disabled title="Load state (F7)">Load state</button></span>
   <div id="stats">no game</div>
 </header>
 <main>
@@ -59,7 +60,7 @@
     <div class="card">
       <h2>Controller (port 1)</h2>
       <div id="pad"></div>
-      <p class="hint" style="opacity:.75;font-size:12px;margin:8px 0 0">Hold <b>Shift</b> for a half tilt (walk, tilt attacks). A game controller works too: plug it in and press a button.</p>
+      <p class="hint" style="opacity:.75;font-size:12px;margin:8px 0 0">Hold <b>Shift</b> for a half tilt (walk, tilt attacks). A game controller works too: plug it in and press a button. <b>F5</b> saves a state, <b>F7</b> loads it (kept in this browser).</p>
     </div>
     <div class="card"><h2>Status</h2><p id="info">starting…</p><p id="gpuinfo" style="opacity:.75"></p><p id="jitinfo" style="opacity:.75"></p><p id="padinfo" style="opacity:.75"></p><p id="diff" style="opacity:.9"></p></div>
     <div class="card"><h2>Log</h2><pre id="log"></pre></div>

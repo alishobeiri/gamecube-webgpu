@@ -27,12 +27,15 @@ self.onmessage = (e) => {
   if (!M) return;
   if (m.t === 'cmd') {
     command(m.text);
-  } else if (m.t === 'fsread') {            // testing: hand a file from the emulator's file system to the page
+  } else if (m.t === 'fsread') {            // hand a file from the emulator's file system to the page (save states)
     let data = null;
     try { data = M.FS.readFile(m.path); } catch (err) {}
     post({ t: 'fsdata', id: m.id, data });
   } else if (m.t === 'fswrite') {
     M.FS.writeFile(m.path, new Uint8Array(m.data));
+    post({ t: 'fsdata', id: m.id, data: null });
+  } else if (m.t === 'fsrm') {
+    try { M.FS.unlink(m.path); } catch (err) {}
     post({ t: 'fsdata', id: m.id, data: null });
   } else if (m.t === 'file') {            // a File/Blob from drag-and-drop or the file picker
     command('stop');

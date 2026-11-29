@@ -163,7 +163,7 @@ class Instance {
   }
   maybeReady() { if (this.heap && this.coreReady && !this.ready) { this.ready = true; this._res(); } }
   cmd(text) { this.worker.postMessage({ t: 'cmd', text }); }
-  // testing: read / write a file in the emulator's in-memory file system (save states)
+  // read / write / remove a file in the emulator's in-memory file system (save states)
   fs(t, path, data) {
     const id = (this.fsId = (this.fsId || 0) + 1);
     return new Promise((res) => { (this.fsWait ||= {})[id] = res; this.worker.postMessage({ t, id, path, data }); });
@@ -280,6 +280,7 @@ async function start() {
 }
 function load(file, name) {
   current = { file, name };
+  setTimeout(refreshSlots, 0);
   $('drop').style.display = 'none';
   $('info').textContent = 'Starting ' + name + '…';
   for (const i of instances) if (i.ready) i.boot(file, name);
@@ -298,6 +299,75 @@ addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.re
 for (const id of ['renderer']) $(id).addEventListener('change', start);
 for (const id of ['cpu', 'dual', 'ir']) $(id).addEventListener('change', () => { if (current) load(current.file, current.name); });
 $('uncap').addEventListener('change', () => { for (const i of instances) i.cmd('set speed ' + ($('uncap').checked ? 0 : 1)); });
+
+// ---- save states: Dolphin's own snapshots, kept in this browser's IndexedDB per game and slot ----
+const saves = {
+  db: null,
+  open() {
+    return (this.db ||= new Promise((res, rej) => {
+      const r = indexedDB.open('gcw-saves', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('states');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+  },
+  async op(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const tx = db.transaction('states', mode); const r = fn(tx.objectStore('states')); tx.oncomplete = () => res(r?.result); tx.onerror = () => rej(tx.error); });
+  },
+  key(slot) { return `${current.name}|${current.file.size}|${slot}`; },
+  get(slot) { return this.op('readonly', (st) => st.get(this.key(slot))); },
+  put(slot, v) { return this.op('readwrite', (st) => st.put(v, this.key(slot))); },
+};
+const gameInstance = () => instances.find((i) => i.backend !== 'software') || instances[0];
+async function refreshSlots() {
+  const on = !!(current && /\.(iso|gcm|rvz|gcz|ciso|wia|dol|elf)$/i.test(current.name));
+  $('save').disabled = $('loadst').disabled = !on;
+  for (const o of $('slot').options) {
+    let label = 'Slot ' + o.value;
+    if (on) { try { const v = await saves.get(o.value); if (v) label += ' · ' + new Date(v.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }); else label += ' · empty'; } catch {} }
+    o.textContent = label;
+  }
+}
+async function saveState() {
+  const i = gameInstance(); if (!i || !current) return;
+  const slot = $('slot').value, path = '/savestate.sav';
+  $('save').disabled = true; $('info').textContent = `Saving to slot ${slot}…`;
+  try {
+    await i.fs('fsrm', path);
+    i.cmd('savestate ' + path);
+    // Dolphin compresses and writes the file on its own thread: wait until it is there and complete
+    let data = null, last = -1;
+    for (let k = 0; k < 100; k++) {
+      await new Promise((r) => setTimeout(r, 200));
+      const d = await i.fs('fsread', path);
+      if (d && d.length && d.length === last) { data = d; break; }
+      last = d ? d.length : -1;
+    }
+    if (!data) throw new Error('the emulator did not write a save state');
+    try { await navigator.storage?.persist?.(); } catch {}
+    await saves.put(slot, { data, time: Date.now(), game: current.name });
+    $('info').textContent = `Saved to slot ${slot} (${(data.length / 1048576).toFixed(1)} MB, kept in this browser).`;
+  } catch (e) {
+    $('info').textContent = 'Could not save: ' + e.message;
+  }
+  $('save').disabled = false;
+  refreshSlots();
+}
+async function loadState() {
+  const i = gameInstance(); if (!i || !current) return;
+  const slot = $('slot').value;
+  const v = await saves.get(slot).catch(() => null);
+  if (!v) { $('info').textContent = `Slot ${slot} is empty for this game.`; return; }
+  for (const inst of instances) { await inst.fs('fswrite', '/loadstate.sav', v.data); inst.cmd('loadstate /loadstate.sav'); }
+  $('info').textContent = `Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`;
+}
+$('save').addEventListener('click', saveState);
+$('loadst').addEventListener('click', loadState);
+$('slot').addEventListener('change', refreshSlots);
+addEventListener('keydown', (e) => {  // F5 save, F7 load (F5 would otherwise reload the page)
+  if (e.code === 'F5' && !$('save').disabled) { e.preventDefault(); saveState(); }
+  else if (e.code === 'F7' && !$('loadst').disabled) { e.preventDefault(); loadState(); }
+});
 
 const STATE = { 0: 'stopped', 1: 'paused', 2: 'running', 3: 'stopping', 4: 'starting', 100: 'no game' };
 let lastStats = 0;

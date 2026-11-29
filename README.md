@@ -191,6 +191,10 @@ window now translate the address through Dolphin's data BAT table in generated c
 fake VMEM or the locked L1 cache (0xE0000000) directly (`?jitoff=32768` / `16384` turn these off).
 Slow accesses 10 M/s -> 0; in a match the CPU thread went from ~9 % spare to ~40 % spare (60 fps).
 
+Save states: **Save state / Load state** in the header (or F5 / F7), three slots per game. They are
+Dolphin's own snapshots, stored in this browser's IndexedDB (database `gcw-saves`) under the game
+file's name and size; nothing leaves the browser. A snapshot is about 20 MB.
+
 ## What does not work / is missing
 
 - No GPU read-back: EFB peeks/pokes, EFB copies to RAM and bounding box are not supported, so
