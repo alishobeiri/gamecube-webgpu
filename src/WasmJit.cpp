@@ -130,7 +130,9 @@ bool s_direct_abi = true;
 bool s_chain = true;  // switched off if the browser rejects tail calls
 u32 s_fast_map;       // address of JitBaseBlockCache's fast block map (fallback variant)
 bool s_chain_stats = false;
-bool s_prof_names = false;  // ?jitoff=512 (profiling): name functions after their block, log blocks to /blocks.txt  // count chain misses (?jitoff=256); off: the counters share a cache line with the GPU thread
+bool s_prof_names = false;
+bool s_chain_ext = true;
+bool s_region_lazy = true;  // region members load registers lazily, like plain blocks (?jitoff=8192: off)  // keep chaining while an external/decrementer interrupt waits (?jitoff=4096: off)  // ?jitoff=512 (profiling): name functions after their block, log blocks to /blocks.txt  // count chain misses (?jitoff=256); off: the counters share a cache line with the GPU thread
 u32 s_gp_batch = 256;  // gather pipe bytes collected before the FIFO hand-over (?jitoff=128: 32)
 bool s_fast_ram = true, s_fast_psq = true, s_cache_cr = true, s_lazy_regs = true, s_regions = true;
 }  // namespace
@@ -1288,11 +1290,17 @@ public:
     SubDowncount(o.downcount);
     if (blk.perfmon) { I32(o.downcount); I32(blk.num_load_stores); I32(blk.num_fp); call(FN_PERF); }
     // a block that jumps back to its own start keeps running while the time slice lasts
+    // (a pending external or decrementer interrupt is only taken at the end of the time slice, in
+    // CoreTiming::Advance, so it is no reason to stop chaining: before, every block returned to C++
+    // while the game had such an interrupt masked)
     A(addr(&s_ppc->downcount)); ld32(); I32(0); op(0x4A);
-    A(addr(&s_ppc->Exceptions)); ld32(); op(0x45); op(0x71); set(CONT);
+    A(addr(&s_ppc->Exceptions)); ld32(); I32(s_chain_ext ? ~u32(EXCEPTION_EXTERNAL_INT | EXCEPTION_DECREMENTER) : ~0u); op(0x71);
+    op(0x45); op(0x71); set(CONT);
     if (region.size() > 1)
     {
-      // next block inside this function: jump there directly (registers stay in locals)
+      // next block inside this function: jump there directly (registers stay in locals; with lazy
+      // members they are written back first and the next member loads what it needs)
+      if (lazy_members) Flush();
       u32 succ[2]; int ns = 0;
       Successors(o, succ, ns);
       for (int k = 0; k < ns; k++)
@@ -1315,7 +1323,7 @@ public:
         op(0x0D); c.uleb(depth);  // br_if loop (registers stay in locals)
       }
     }
-    Flush();
+    if (!lazy_members) Flush();
     if (s_chain) Chain();
     op(0x0F);  // return
   }
@@ -1366,6 +1374,72 @@ public:
     pass2 = true;
     RegionBody(blocks);
   }
+  // Region whose members each work like a lazy plain block: registers are loaded before their first
+  // use inside the member and written back when it is left, so entering the function does not load
+  // everything every member might touch. Jumps between members stay inside the function.
+  bool lazy_members = false;
+  struct MemberInfo
+  {
+    int fg[32], ff[64], fc[8];
+    bool u[32], d[32], fu[64], fd[64], cu[8], cd[8];
+  };
+  void RegionLazy(const std::vector<const Block*>& blocks)
+  {
+    const u32 save_inline = inline_ops, save_fallback = fallback_ops;
+    const u32 n = static_cast<u32>(blocks.size());
+    std::vector<MemberInfo> info(n);
+    region.clear();
+    for (u32 k = 0; k < n; k++) region.push_back({blocks[k]->start, k});
+    lazy = true;
+    lazy_members = true;
+    for (u32 k = 0; k < n; k++)  // pass 1, one member at a time (code thrown away)
+    {
+      pass2 = false;
+      std::fill(std::begin(first_g), std::end(first_g), -1);
+      std::fill(std::begin(first_f), std::end(first_f), -1);
+      std::fill(std::begin(first_c), std::end(first_c), -1);
+      std::memset(used, 0, sizeof(used)); std::memset(dirty, 0, sizeof(dirty));
+      std::memset(fused, 0, sizeof(fused)); std::memset(fdirty, 0, sizeof(fdirty));
+      std::memset(cused, 0, sizeof(cused)); std::memset(cdirty, 0, sizeof(cdirty));
+      c.b.clear();
+      loop_off = 0;
+      BodyOps(*blocks[k]);
+      MemberInfo& m = info[k];
+      std::memcpy(m.fg, first_g, sizeof(first_g)); std::memcpy(m.ff, first_f, sizeof(first_f)); std::memcpy(m.fc, first_c, sizeof(first_c));
+      std::memcpy(m.u, used, sizeof(used)); std::memcpy(m.d, dirty, sizeof(dirty));
+      std::memcpy(m.fu, fused, sizeof(fused)); std::memcpy(m.fd, fdirty, sizeof(fdirty));
+      std::memcpy(m.cu, cused, sizeof(cused)); std::memcpy(m.cd, cdirty, sizeof(cdirty));
+    }
+    inline_ops = save_inline; fallback_ops = save_fallback;
+    pass2 = true;
+    c.b.clear();
+    Locals();
+    cur_op = 0;
+    I32(0); set(IDX);
+    op(0x03); op(0x40);                           // loop: dispatch
+    for (u32 k = 0; k < n; k++) { op(0x02); op(0x40); }
+    get(IDX); op(0x0E); c.uleb(n);
+    for (u32 k = 0; k < n; k++) c.uleb(k);
+    c.uleb(n - 1);
+    for (u32 k = 0; k < n; k++)
+    {
+      End();
+      loop_off = n - 1 - k;
+      const MemberInfo& m = info[k];
+      std::memcpy(first_g, m.fg, sizeof(first_g)); std::memcpy(first_f, m.ff, sizeof(first_f)); std::memcpy(first_c, m.fc, sizeof(first_c));
+      std::memcpy(f_used, m.u, sizeof(f_used)); std::memcpy(f_dirty, m.d, sizeof(f_dirty));
+      std::memcpy(ff_used, m.fu, sizeof(ff_used)); std::memcpy(ff_dirty, m.fd, sizeof(ff_dirty));
+      std::memcpy(fc_used, m.cu, sizeof(fc_used)); std::memcpy(fc_dirty, m.cd, sizeof(fc_dirty));
+      std::memset(used, 0, sizeof(used)); std::memset(dirty, 0, sizeof(dirty));
+      std::memset(fused, 0, sizeof(fused)); std::memset(fdirty, 0, sizeof(fdirty));
+      std::memset(cused, 0, sizeof(cused)); std::memset(cdirty, 0, sizeof(cdirty));
+      BodyOps(*blocks[k]);
+      op(0x00);
+    }
+    End();  // loop
+    End();  // function
+    lazy_members = false;
+  }
   // lazy mode: load the registers whose first use is the current instruction
   void PreLoad()
   {
@@ -1375,6 +1449,21 @@ public:
       if (first_f[k] == cur_op && ff_used[k]) { I32(ps(k / 2, (k & 1) * 8)); ldf(); set(FL + k); }
     for (u32 f = 0; f < 8; f++)
       if (first_c[f] == cur_op && fc_used[f]) { I32(cr(f)); ld64(); set(CRL + f); }
+  }
+  // a direct branch back to the block's own start (blr / bctr not counted)
+  static bool StaticSelfLoop(const Block& blk)
+  {
+    for (u32 i = 0; i < blk.nops; i++)
+    {
+      const Op& o = blk.ops[i];
+      if (o.flags & (F_BROKEN | F_HLE)) continue;
+      u32 succ[2]; int ns = 0;
+      const u32 opcd = o.inst >> 26;
+      if (opcd != 16 && opcd != 18) continue;
+      Successors(o, succ, ns);
+      if (succ[0] == blk.start) return true;
+    }
+    return false;
   }
   static bool BranchesToStart(const Block& blk)
   {
@@ -1541,6 +1630,8 @@ public:
     s_gp_batch = (gcw::g_shared.jit_off & 128) ? 32 : 256;
     s_chain_stats = (gcw::g_shared.jit_off & 256) != 0;
     s_prof_names = (gcw::g_shared.jit_off & 512) != 0;
+    s_chain_ext = !(gcw::g_shared.jit_off & 4096);
+    s_region_lazy = !(gcw::g_shared.jit_off & 8192);
     MAX_REGION = (gcw::g_shared.jit_off & 1024) ? ((gcw::g_shared.jit_off & 2048) ? 32 : 8) : ((gcw::g_shared.jit_off & 2048) ? 16 : 4);
     s_fast_psq = !(gcw::g_shared.jit_off & 4);
     s_cache_cr = !(gcw::g_shared.jit_off & 8);
@@ -1949,7 +2040,12 @@ private:
       if (regions[bi].size() > 1)
       {
         std::vector<const Block*> members(regions[bi].begin(), regions[bi].end());
-        gen.Region(members);
+        bool loops = false;
+        for (const Block* mb : members) loops |= Gen::StaticSelfLoop(*mb);
+        if (s_region_lazy && !loops)
+          gen.RegionLazy(members);
+        else
+          gen.Region(members);
       }
       else
       {

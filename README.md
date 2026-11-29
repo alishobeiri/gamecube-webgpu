@@ -173,6 +173,17 @@ marker). Profiling (`?jitoff=512` names translated functions after their block) 
 CPU thread in translated code spread over ordinary integer code; byte swaps cost ~0.2 ns per access;
 Chrome's baseline wasm compiler costs ~4 points on the long tail of warm blocks (not under our control).
 
+Eighth round (same A/B setup). Region members now load registers lazily, like plain blocks: each
+member loads a register just before its first use and writes back only what it changed when it is
+left, and jumps between members stay inside the function (`br_table`). Before, entering a region
+loaded every register any member might use and every exit wrote back everything any member might
+change. Results screen 81 % -> 92 %, brawl 94 % -> 96-101 % (`?jitoff=8192` turns it off; regions
+with a member that branches straight back to its own start keep the old scheme). Also: pending
+external/decrementer interrupts no longer stop block chaining (they are only taken at the end of the
+time slice anyway): returns to C++ went from ~905,000/s to ~32,000/s (+1-2 points; `?jitoff=4096`).
+Measured and not kept: deeper call following in the analyser (2/4/8: same), skipping the FIFO
+high-watermark early exit (same).
+
 ## What does not work / is missing
 
 - No GPU read-back: EFB peeks/pokes, EFB copies to RAM and bounding box are not supported, so
