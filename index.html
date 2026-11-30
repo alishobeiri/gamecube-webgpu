@@ -124,7 +124,7 @@
   #stage:fullscreen .tag { display:none; }
 
   /* ---- intro: a console made of CSS 3D faces ---- */
-  #intro { position:fixed; inset:0; z-index:10; display:grid; grid-template-rows:1fr auto; overflow:hidden;
+  #intro { position:fixed; inset:0; z-index:10; display:grid; grid-template-rows:minmax(300px, 1fr) auto; overflow-x:hidden; overflow-y:auto;
     background: radial-gradient(1200px 700px at 50% 38%, #2a2560 0%, #14122c 55%, #07070f 100%); transition: opacity .8s ease; }
   #intro[hidden] { display:none; }
   #intro.zoom { opacity:0; }
@@ -292,7 +292,7 @@
     <ol id="steps"><li class="s1"><b>1</b> Choose a disc below</li><li class="s2"><button id="steppower" type="button"><b>2</b> Press the glowing ⏻ button</button></li><li class="s3"><b>3</b> Play</li></ol>
     <div id="pickhint" aria-hidden="true"><span>Choose a disc</span><i>↓</i></div>
     <div id="shelf"></div>
-    <p class="credit">Super Methane Brothers © Mark Page / Apache Software, GameCube port by Infact, free under the <a href="games/methane/COPYING">GPL</a> (<a href="https://github.com/carstene1ns/super-methane-brothers-gx">source</a>).</p>
+    <p class="credit">Free games, each with its licence and source: <a href="games/retroleague/SOURCE.txt">Retro League GX</a> (MIT, mholtkamp) · <a href="games/blockamok/SOURCE.txt">Blockamok Remix</a> (MIT, Mode8fx / Carl Riis) · <a href="games/crafti/SOURCE.txt">Crafti</a> (GPL, Fabian Vogt; textures PureBDcraft, CC BY 3.0) · <a href="games/methane/SOURCE.txt">Super Methane Brothers</a> (GPL, Mark Page / Apache Software, port by Infact).</p>
     <p id="hint">Tap a disc to put it in (or drop a game file onto the console). Drag the console to turn it.</p>
     <p class="row"><label><input id="fsopt" type="checkbox" checked> Play full screen</label> · <button id="skip" class="link">Skip to the classic view</button></p>
   </div>

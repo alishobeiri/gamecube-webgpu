@@ -179,7 +179,7 @@ class Instance {
     this.cmd('set dualcore ' + ($('dual').checked ? 1 : 0));
     this.cmd('set ir ' + $('ir').value);
     this.cmd('set speed ' + ($('uncap').checked ? 0 : 1));
-    Atomics.store(this.u32, (this.shared + S.JIT_OFF) >> 2, Number(params.get('jitoff') || 0));  // testing only
+    Atomics.store(this.u32, (this.shared + S.JIT_OFF) >> 2, params.has('jitoff') ? Number(params.get('jitoff')) : defaultJitOff());
     this.meas = null; this.speedAvg = null; this.pending = null;
     // release a core that is waiting for a frame go-ahead, so it can stop
     Atomics.store(this.u32, (this.shared + S.ABORT_WAIT) >> 2, 1);
@@ -220,6 +220,11 @@ class Instance {
   }
   destroy() { if (this.gpu) this.gpu.destroy(); this.worker.terminate(); this.view.remove(); }
 }
+
+// iPhone and iPad browsers (all of them run Safari's engine) crash on the translator's block chaining
+// (WebAssembly tail calls), so it is off there; ?jitoff=N overrides. Measured on iOS 27.2.
+function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function defaultJitOff() { return isIOS() ? 2 : 0; }
 
 // Emulator memory: 640 MiB on computers, 384 MiB (fixed) on phones and tablets (whose browsers kill tabs that
 // take too much); ?mem=N overrides.
@@ -464,7 +469,7 @@ function crashReport() {
   const g = instances.find((i) => i.gpu), j = instances.find((i) => i.ready);
   const r = (o) => j ? Atomics.load(j.u32, (j.shared + o) >> 2) : 0;
   return {
-    time: Date.now(), clean: false, query: location.search, game: current?.name || '', renderer: $('renderer').value, cpu: $('cpu').value,
+    time: Date.now(), clean: false, query: location.search, jitoff: params.has('jitoff') ? params.get('jitoff') : defaultJitOff(), game: current?.name || '', renderer: $('renderer').value, cpu: $('cpu').value,
     memMiB: j ? j.heap.byteLength / 1048576 : 0, stats: $('stats').textContent, info: $('info').textContent,
     gpu: g ? JSON.stringify(g.gpu.stats) + ' ' + JSON.stringify(g.gpuInfo || {}) : '',
     jit: j ? `${r(S.JIT_BLOCKS)} blocks, ${r(S.JIT_MODULES)} modules` : '',

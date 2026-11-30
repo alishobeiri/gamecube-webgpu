@@ -53,6 +53,9 @@ async function fillShelf() {
   shelf.textContent = '';
   shelf.appendChild(card('Your game…', 'Open a disc image from your computer', openFile));
   for (const d of await remembered()) shelf.appendChild(card(d.name, 'Played before', () => pickHandle(d), async () => { await forget(d.name); fillShelf(); }));
+  shelf.appendChild(card('Retro League GX.dol', '3D car soccer (MIT) · 1–4 players', () => insert({ name: 'Retro League GX.dol', url: 'games/retroleague/retroleague.dol' })));
+  shelf.appendChild(card('Blockamok Remix.dol', '3D block dodging (MIT)', () => insert({ name: 'Blockamok Remix.dol', url: 'games/blockamok/blockamok.dol' })));
+  shelf.appendChild(card('Crafti.dol', '3D block building (GPL)', () => insert({ name: 'Crafti.dol', url: 'games/crafti/crafti.dol' })));
   shelf.appendChild(card('Super Methane Brothers.dol', 'Free game (GPL) · 1–2 players', () => insert({ name: 'Super Methane Brothers.dol', url: 'games/methane/methane.dol' })));
   shelf.appendChild(card('Test scene.dol', 'Built-in homebrew demo', () => insert({ name: 'Test scene.dol', url: 'testrom/gxtest.dol' })));
   shelf.appendChild(card('CPU benchmark.dol', 'Built-in homebrew benchmark', () => insert({ name: 'CPU benchmark.dol', url: 'testrom/gxbench.dol' })));
@@ -105,6 +108,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function insert(d) {
   if (busy) return;
   intro.classList.add('busy');
+  intro.scrollTo({ top: 0, behavior: 'smooth' });   // back up to the console to watch the disc go in
   busy = true;
   chosen = d;
   intro.classList.remove('on', 'loaded');

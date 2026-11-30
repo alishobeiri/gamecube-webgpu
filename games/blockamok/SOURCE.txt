@@ -1,0 +1,4 @@
+Blockamok Remix (GameCube build, v1.21) by Mode8fx, remix of Blockamok by Carl Riis.
+Licence: MIT (see LICENSE). Unmodified binary from
+https://github.com/Mode8fx/Blockamok/releases/tag/v1.21
+Source code: https://github.com/Mode8fx/Blockamok

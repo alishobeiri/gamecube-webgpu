@@ -1,0 +1,4 @@
+Crafti for GameCube (v0.2) by Fabian Vogt (Vogtinator), ported by Gameblabla.
+Licence: code GNU GPL v3; textures from the PureBDcraft resource pack under CC BY 3.0 (see LICENSE.txt).
+Unmodified binary from https://github.com/gameblabla/crafti/releases/tag/1.0
+Source code: https://github.com/gameblabla/crafti
