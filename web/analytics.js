@@ -2,7 +2,7 @@
 // Usage analytics with PostHog (vendored, self-contained build: web/vendor/posthog.js, MIT).
 // Off until POSTHOG_KEY is set. Records which built-in game is played, start-up and speed, renderer
 // fallbacks and crashes; never the name of a visitor's own game file. Honours Do Not Track.
-const POSTHOG_KEY = '';                        // project API key (phc_...), public by design
+const POSTHOG_KEY = 'phc_ATAjDHDZVp4JVDNBJVYYKAxR3p6BbfFdtZCwBJExuQZx';                        // project API key (phc_...), public by design
 const POSTHOG_HOST = 'https://us.i.posthog.com';
 
 const queue = [];
