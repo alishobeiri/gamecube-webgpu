@@ -113,7 +113,8 @@ async function insert(d) {
   chosen = d;
   intro.classList.remove('on', 'loaded');
   const c = await gc;
-  if (c) await c.insert(d.name, hue(d.name));
+  let seen = false; try { seen = localStorage.getItem('gcw-played') === '1'; } catch { /* ignore */ }
+  if (c) await c.insert(d.name, hue(d.name), seen);   // the disc animation only the first time
   intro.classList.add('loaded'); intro.classList.remove('busy');
   say(`${pretty(d.name)} is in. Press the glowing power button on the console.`);
   busy = false;
@@ -143,6 +144,7 @@ async function powerOn() {
   await wait(1000);
   intro.hidden = true; c?.stop();
   if (phone) window.gcw.load(file, chosen.name);
+  try { localStorage.setItem('gcw-played', '1'); } catch { /* ignore */ }
   window.gcwOpts = { arrowsDpad: !!chosen.arrowsDpad };
   $('gametips').textContent = chosen.tips || ''; $('gametips').hidden = !chosen.tips;
   if (chosen.tips) setTimeout(() => window.gcwNotice?.(chosen.tips), 600);

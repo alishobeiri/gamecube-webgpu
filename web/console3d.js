@@ -170,19 +170,26 @@ export async function createConsole(host, { onPower, onConsole, tag }) {
 
   return {
     // the lid opens, the disc is lowered in from above while it turns, settles on the spindle, the lid shuts
-    async insert(name, hue) {
+    // quick: for returning visitors, the disc is simply in (no lid or disc animation) and the console
+    // turns to the power button straight away
+    async insert(name, hue, quick) {
       on = false; pulse = false; lampMat.emissive.setRGB(0, 0, 0);
       mixer.stopAllAction();
-      await play('Open lid');
-      if (disc.visible) await lower(false);      // lift the old disc out first
-      if (labelMat) labelMat.color.setHSL(hue / 360, 0.55, 0.62);
-      await lower(true);
-      await play('Close lid');
+      if (labelMat && quick) labelMat.color.setHSL(hue / 360, 0.55, 0.62);
+      if (quick) { disc.visible = true; disc.position.copy(seat); disc.rotation.y = 0; disc.scale.setScalar(1); }
+      else {
+        await play('Open lid');
+        if (disc.visible) await lower(false);      // lift the old disc out first
+        if (labelMat) labelMat.color.setHSL(hue / 360, 0.55, 0.62);
+        await lower(true);
+        await play('Close lid');
+      }
       // turn to a view where the power button (back-left of the top) is easy to see, then let it glow
       controls.autoRotate = false;
-      camMove = { t0: performance.now(), ms: 1100, dist: camera.position.distanceTo(center),
+      const ms = quick ? 500 : 1100;
+      camMove = { t0: performance.now(), ms, dist: camera.position.distanceTo(center),
         from: camera.position.clone().sub(center).normalize(), to: new THREE.Vector3(-1.0, 1.25, 1.1).normalize() };
-      await new Promise((r) => setTimeout(r, 1100));
+      await new Promise((r) => setTimeout(r, ms));
       pulse = true;
     },
     powerOn() {
