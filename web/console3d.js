@@ -120,12 +120,21 @@ export async function createConsole(host, { onPower, onConsole, tag }) {
     down = [e.clientX, e.clientY];
     if (hit(e)) { held = true; controls.enabled = false; }   // pressing the button, not turning the console
   });
-  addEventListener('pointerup', () => { if (held) { held = false; controls.enabled = true; } });
+  // a press that starts on the button counts when it is released anywhere near it (fingers wander a
+  // little on phones); it never turns the console because the controls are off while it is held
+  let pressed = false;
+  addEventListener('pointerup', (e) => {
+    if (!held) return;
+    held = false; controls.enabled = true;
+    pressed = true; setTimeout(() => { pressed = false; }, 400);   // the click that follows is this press
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 40) onPower();
+  });
   renderer.domElement.addEventListener('pointermove', (e) => { renderer.domElement.style.cursor = hit(e) ? 'pointer' : ''; });
   renderer.domElement.addEventListener('click', (e) => {
-    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;  // that was a drag
-    if (hit(e)) onPower();
-    else if (ray.intersectObject(model, true).length) onConsole?.();   // the lid, tray or body: explain what to do
+    if (pressed) return;   // already handled as a power press
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;  // that was a drag
+    hit(e);
+    if (ray.intersectObject(model, true).length) onConsole?.();   // the lid, tray or body: explain what to do
   });
 
   const clock = new THREE.Clock();

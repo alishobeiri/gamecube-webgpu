@@ -220,6 +220,9 @@
   @keyframes bobdown { 50% { transform: translateY(6px); } }
   #steps { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; list-style:none; padding:0; margin:0 0 12px; font-size:13px; }
   #steps li { display:flex; gap:8px; align-items:center; padding:6px 12px 6px 6px; border-radius:999px; background:#ffffff0a; border:1px solid #ffffff14; color:var(--dim); transition: all .3s; }
+  #steppower { all:unset; display:flex; gap:8px; align-items:center; cursor:pointer; }
+  #intro.loaded:not(.on) #steps .s2 { cursor:pointer; animation: glow2 1.4s ease-in-out infinite; }
+  #intro.loaded:not(.on) #steps .s2:hover { background:var(--acc); }
   #steps b { display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:#ffffff14; color:var(--text); font-size:12px; }
   #intro:not(.loaded) #steps .s1, #intro.loaded:not(.on) #steps .s2, #intro.on #steps .s3 { background:#7c6cf033; border-color:var(--acc); color:#fff; box-shadow:0 0 16px #7c6cf055; }
   #intro:not(.loaded) #steps .s1 b, #intro.loaded:not(.on) #steps .s2 b, #intro.on #steps .s3 b { background:var(--acc); }
@@ -286,7 +289,7 @@
   <div id="scene"><div id="powertag"><span>⏻ Power</span></div>
   </div>
   <div id="ui">
-    <ol id="steps"><li class="s1"><b>1</b> Choose a disc below</li><li class="s2"><b>2</b> Press the glowing ⏻ button</li><li class="s3"><b>3</b> Play</li></ol>
+    <ol id="steps"><li class="s1"><b>1</b> Choose a disc below</li><li class="s2"><button id="steppower" type="button"><b>2</b> Press the glowing ⏻ button</button></li><li class="s3"><b>3</b> Play</li></ol>
     <div id="pickhint" aria-hidden="true"><span>Choose a disc</span><i>↓</i></div>
     <div id="shelf"></div>
     <p class="credit">Super Methane Brothers © Mark Page / Apache Software, GameCube port by Infact, free under the <a href="games/methane/COPYING">GPL</a> (<a href="https://github.com/carstene1ns/super-methane-brothers-gx">source</a>).</p>

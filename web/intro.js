@@ -89,6 +89,8 @@ intro.addEventListener('drop', async (e) => {
   insert({ file: f, name: f.name });
 });
 
+// Step 2 in the list is a power button too.
+$('steppower').addEventListener('click', () => { if (chosen) powerOn(); else explain(); });
 // A visitor who clicks the lid or the tray expects it to open: say what to do instead.
 function explain() {
   if (busy) return;
@@ -111,11 +113,13 @@ async function insert(d) {
   intro.classList.add('loaded'); intro.classList.remove('busy');
   say(`${pretty(d.name)} is in. Press the glowing power button on the console.`);
   busy = false;
+  if (powerQueued) { powerQueued = false; powerOn(); }
 }
 
 // ---- power on ----
+let powerQueued = false;   // power pressed while the disc was still going in: start once it is in
 async function powerOn() {
-  if (busy) return;
+  if (busy) { if (chosen && !intro.classList.contains('on')) { powerQueued = true; say('Starting as soon as the disc is in…'); } return; }
   if (!chosen) { say('Choose a disc first: pick one below.'); flashShelf(); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
   busy = true;
   // full screen has to be asked for right inside the click
