@@ -53,10 +53,10 @@ async function fillShelf() {
   shelf.textContent = '';
   shelf.appendChild(card('Your game…', 'Open a disc image from your computer', openFile));
   for (const d of await remembered()) shelf.appendChild(card(d.name, 'Played before', () => pickHandle(d), async () => { await forget(d.name); fillShelf(); }));
-  shelf.appendChild(card('Retro League GX.dol', '3D car soccer (MIT) · 1–4 players', () => insert({ name: 'Retro League GX.dol', url: 'games/retroleague/retroleague.dol' })));
-  shelf.appendChild(card('Blockamok Remix.dol', '3D block dodging (MIT)', () => insert({ name: 'Blockamok Remix.dol', url: 'games/blockamok/blockamok.dol' })));
-  shelf.appendChild(card('Crafti.dol', '3D block building (GPL)', () => insert({ name: 'Crafti.dol', url: 'games/crafti/crafti.dol' })));
-  shelf.appendChild(card('Super Methane Brothers.dol', 'Free game (GPL) · 1–2 players', () => insert({ name: 'Super Methane Brothers.dol', url: 'games/methane/methane.dol' })));
+  // per-game controls, shown when the game starts and at the top of the Controls card
+  shelf.appendChild(card('Blockamok Remix.dol', '3D block dodging (MIT)', () => insert({ name: 'Blockamok Remix.dol', url: 'games/blockamok/blockamok.dol', tips: 'Blockamok: Enter (Start) to fly, arrows to steer, D (Z) for options.' })));
+  shelf.appendChild(card('Crafti.dol', '3D block building (GPL)', () => insert({ name: 'Crafti.dol', url: 'games/crafti/crafti.dol', tips: 'Crafti: arrows walk, IJKL look (C-stick), S = jump (X), X = place block (A), Z = remove block (B), Enter = block list, D = save and quit (Z).' })));
+  shelf.appendChild(card('Super Methane Brothers.dol', 'Free game (GPL) · 1–2 players', () => insert({ name: 'Super Methane Brothers.dol', url: 'games/methane/methane.dol', tips: 'Super Methane Brothers: X (A) starts and fires gas — hold to suck in a trapped baddie, release to throw it. Arrows move, Enter pauses.' })));
   shelf.appendChild(card('Test scene.dol', 'Built-in homebrew demo', () => insert({ name: 'Test scene.dol', url: 'testrom/gxtest.dol' })));
   shelf.appendChild(card('CPU benchmark.dol', 'Built-in homebrew benchmark', () => insert({ name: 'CPU benchmark.dol', url: 'testrom/gxbench.dol' })));
 }
@@ -143,6 +143,9 @@ async function powerOn() {
   await wait(1000);
   intro.hidden = true; c?.stop();
   if (phone) window.gcw.load(file, chosen.name);
+  window.gcwOpts = { arrowsDpad: !!chosen.arrowsDpad };
+  $('gametips').textContent = chosen.tips || ''; $('gametips').hidden = !chosen.tips;
+  if (chosen.tips) setTimeout(() => window.gcwNotice?.(chosen.tips), 600);
   if (helpAuto() && !matchMedia('(pointer:coarse)').matches) setTimeout(openHelp, 1400);   // keyboard help; phones get the touch pad
   await fs;
 }

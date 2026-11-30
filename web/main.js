@@ -75,6 +75,8 @@ function keyboardToPad() {
     if (b === undefined || (a !== undefined && a > b)) fromKeys[idx[neg]] = amount; else fromKeys[idx[pos]] = amount;
   };
   axis('ML', 'MR'); axis('MU', 'MD'); axis('CL', 'CR'); axis('CU', 'CD');
+  if (window.gcwOpts?.arrowsDpad)   // games whose menus only follow the D-pad: arrows drive it too
+    for (const [m, d] of [['MU', 'DU'], ['MD', 'DD'], ['ML', 'DL'], ['MR', 'DR']]) if (held.has(m)) fromKeys[idx[d]] = 1;
   for (const n of held.keys()) {
     if (/^[MC][UDLR]$/.test(n)) continue;
     fromKeys[idx[n]] = 1;
@@ -408,7 +410,7 @@ function notice(text) {
   let n = $('notice');
   if (!n) { n = document.createElement('div'); n.id = 'notice'; $('stage').appendChild(n); }
   n.textContent = text; n.classList.remove('gone'); clearTimeout(n.timer);
-  n.timer = setTimeout(() => n.classList.add('gone'), 9000);
+  n.timer = setTimeout(() => n.classList.add('gone'), 12000);
 }
 function fallBack(why) {
   if (fellBack) return;

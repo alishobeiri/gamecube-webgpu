@@ -1,4 +1,0 @@
-Retro League GX (GameCube build, release 0.21) by mholtkamp, made with the Octave engine.
-Licence: MIT (see LICENSE). Unmodified binary from
-https://github.com/mholtkamp/retro-league/releases/tag/0.21
-Source code: https://github.com/mholtkamp/retro-league

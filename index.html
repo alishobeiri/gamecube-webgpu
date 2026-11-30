@@ -71,6 +71,7 @@
   #padsvg .c.on .key rect { fill:#ffb020; } #padsvg .c.on .key .kt { fill:#1a1300; }
   #padsvg .c.on .line { stroke:#ff9d00; stroke-width:3; } #padsvg .c.on .dot { fill:#ff9d00; r:9px; }
   #padsvg .c.on .glow { opacity:.75; } #padsvg .c.on .name { fill:#c46a00; }
+  #help .gametips { margin:8px 0 0; padding:8px 12px; border-radius:10px; background:#7c6cf026; border:1px solid #7c6cf066; color:#e6e2ff; font-size:13px; text-align:center; }
   #help .live { text-align:center; color:#a89ff0; font-size:12px; margin:6px 0 2px; }
   #help .emu { display:flex; flex-wrap:wrap; gap:4px 14px; justify-content:center; color:var(--dim); font-size:12px; margin-top:4px; }
   #help .cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:18px; }
@@ -299,6 +300,7 @@
       <image href="web/img/controller.jpg" x="200" y="48" width="1000" height="862"/>
       <g id="callouts"></g>
     </svg>
+    <p id="gametips" class="gametips" hidden></p>
     <p class="live">Press any key to see which button it is.</p>
     <div class="emu"><span><kbd>Shift</kbd> + arrows: half tilt (walk, tilts)</span><span><kbd>F5</kbd> save state</span><span><kbd>F7</kbd> load state</span><span>Double-click: full screen</span><span><kbd>?</kbd> this menu</span></div>
     <p class="pad">🎮 <b>Game controller?</b> Plug it in and press any button; it plays as player 1.</p>
@@ -312,7 +314,7 @@
     <ol id="steps"><li class="s1"><b>1</b> Choose a disc below</li><li class="s2"><button id="steppower" type="button"><b>2</b> Press the glowing ⏻ button</button></li><li class="s3"><b>3</b> Play</li></ol>
     <div id="pickhint" aria-hidden="true"><span>Choose a disc</span><i>↓</i></div>
     <div id="shelf"></div>
-    <p class="credit">Free games, each with its licence and source: <a href="games/retroleague/SOURCE.txt">Retro League GX</a> (MIT, mholtkamp) · <a href="games/blockamok/SOURCE.txt">Blockamok Remix</a> (MIT, Mode8fx / Carl Riis) · <a href="games/crafti/SOURCE.txt">Crafti</a> (GPL, Fabian Vogt; textures PureBDcraft, CC BY 3.0) · <a href="games/methane/SOURCE.txt">Super Methane Brothers</a> (GPL, Mark Page / Apache Software, port by Infact).</p>
+    <p class="credit">Free games, each with its licence and source: <a href="games/blockamok/SOURCE.txt">Blockamok Remix</a> (MIT, Mode8fx / Carl Riis) · <a href="games/crafti/SOURCE.txt">Crafti</a> (GPL, Fabian Vogt; textures PureBDcraft, CC BY 3.0) · <a href="games/methane/SOURCE.txt">Super Methane Brothers</a> (GPL, Mark Page / Apache Software, port by Infact).</p>
     <p id="hint">Tap a disc to put it in (or drop a game file onto the console). Drag the console to turn it.</p>
     <p class="row"><label><input id="fsopt" type="checkbox" checked> Play full screen</label> · <button id="skip" class="link">Skip to the classic view</button></p>
   </div>
