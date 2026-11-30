@@ -346,10 +346,12 @@ async function refreshSlots() {
     o.textContent = label;
   }
 }
+// save/load status: the status panel is hidden while playing, so it also shows on the game screen
+const say = (t) => { $('info').textContent = t; notice(t); };
 async function saveState() {
   const i = gameInstance(); if (!i || !current) return;
   const slot = $('slot').value, path = '/savestate.sav';
-  $('save').disabled = true; $('info').textContent = `Saving to slot ${slot}…`;
+  $('save').disabled = true; say(`Saving to slot ${slot}…`);
   try {
     await i.fs('fsrm', path);
     i.cmd('savestate ' + path);
@@ -364,9 +366,9 @@ async function saveState() {
     if (!data) throw new Error('the emulator did not write a save state');
     try { await navigator.storage?.persist?.(); } catch {}
     await saves.put(slot, { data, time: Date.now(), game: current.name });
-    $('info').textContent = `Saved to slot ${slot} (${(data.length / 1048576).toFixed(1)} MB, kept in this browser).`;
+    say(`Saved to slot ${slot} (${(data.length / 1048576).toFixed(1)} MB, kept in this browser).`);
   } catch (e) {
-    $('info').textContent = 'Could not save: ' + e.message;
+    say('Could not save: ' + e.message);
   }
   $('save').disabled = false;
   refreshSlots();
@@ -375,9 +377,9 @@ async function loadState() {
   const i = gameInstance(); if (!i || !current) return;
   const slot = $('slot').value;
   const v = await saves.get(slot).catch(() => null);
-  if (!v) { $('info').textContent = `Slot ${slot} is empty for this game.`; return; }
+  if (!v) { say(`Slot ${slot} is empty for this game.`); return; }
   for (const inst of instances) { await inst.fs('fswrite', '/loadstate.sav', v.data); inst.cmd('loadstate /loadstate.sav'); }
-  $('info').textContent = `Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`;
+  say(`Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`);
 }
 $('save').addEventListener('click', saveState);
 $('loadst').addEventListener('click', loadState);

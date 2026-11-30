@@ -91,9 +91,12 @@
   #touchpad { display:none; }
   @media (pointer:coarse) {
     body.playing:not(.haspad) #touchpad { display:block; position:fixed; z-index:6; left:0; right:0; bottom:0; height:min(42vh, 300px); pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none; }
-    body.playing:not(.haspad) main { padding:8px 0 calc(min(42vh, 300px) + 8px); }   /* the picture sits above the touch controller */
+    body.playing:not(.haspad) main { padding:8px 0 calc(min(42vh, 300px) + 16px); }   /* the picture sits above the touch controller */
     body.playing header { margin:6px 6px 0; width:auto; max-width:none; flex-wrap:wrap; justify-content:center; gap:6px; padding:6px 8px; }
-    body.playing header button, body.playing header select { padding:4px 8px; font-size:12px; white-space:nowrap; }
+    body.playing header button, body.playing header select { padding:5px 8px; font-size:12px; white-space:nowrap; }
+    body.playing header { flex-wrap:nowrap; justify-content:space-between; gap:4px; }
+    body.playing header .lg { display:none; }   /* short labels on phones so the toolbar is one row */
+    body.playing #slot { max-width:84px; }
     body.playing #stats { display:none; }
   }
   #touchpad, #touchpad * { touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
@@ -216,7 +219,7 @@
 </head>
 <body>
 <header>
-  <button id="eject" title="Stop the game and go back to the console to pick another">← Back to games</button>
+  <button id="eject" title="Stop the game and go back to the console to pick another">←<span class="lg"> Back to</span> Games</button>
   <h1>gc-webgpu</h1>
   <label class="file">Open file…<input id="file" type="file" accept=".dol,.elf,.iso,.gcm,.rvz,.gcz,.ciso,.wia" hidden></label>
   <label class="opt">Picture <select id="renderer"><option value="webgpu">WebGPU</option><option value="software">Software (reference)</option><option value="compare">Compare both</option><option value="none">None (CPU speed test)</option></select></label>
@@ -224,9 +227,9 @@
   <label class="opt">CPU <select id="cpu"><option value="0">Interpreter</option><option value="5">Cached interpreter</option><option value="6" selected>WebAssembly translator</option></select></label>
   <label class="opt"><input id="dual" type="checkbox" checked> Graphics on its own thread</label>
   <label class="opt"><input id="uncap" type="checkbox"> No speed limit</label>
-  <span class="opt" style="display:flex;gap:6px;align-items:center"><select id="slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><button id="save" disabled title="Save state (F5)">Save state</button><button id="loadst" disabled title="Load state (F7)">Load state</button></span>
-  <button id="helpbtn" title="Show the controls (?)">🎮 Controls</button>
-  <button id="more" title="Controller keys, status and settings">⚙ More</button>
+  <span class="opt" style="display:flex;gap:6px;align-items:center"><select id="slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><button id="save" disabled title="Save state (F5)">Save<span class="lg"> state</span></button><button id="loadst" disabled title="Load state (F7)">Load<span class="lg"> state</span></button></span>
+  <button id="helpbtn" title="Show the controls (?)">🎮<span class="lg"> Controls</span></button>
+  <button id="more" title="Controller keys, status and settings">⚙<span class="lg"> More</span></button>
   <button id="fsbtn" title="Full screen (or double-click the picture)">⛶</button>
   <div id="stats">no game</div>
 </header>
