@@ -102,12 +102,13 @@ function say(t) { hint.textContent = t; hint.classList.remove('pop'); void hint.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function insert(d) {
   if (busy) return;
+  intro.classList.add('busy');
   busy = true;
   chosen = d;
   intro.classList.remove('on', 'loaded');
   const c = await gc;
   if (c) await c.insert(d.name, hue(d.name));
-  intro.classList.add('loaded');
+  intro.classList.add('loaded'); intro.classList.remove('busy');
   say(`${pretty(d.name)} is in. Press the glowing power button on the console.`);
   busy = false;
 }
