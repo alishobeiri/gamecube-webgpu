@@ -9,6 +9,7 @@ let busy = false;
 
 // ---- the 3D console ----
 import { createConsole } from './console3d.js';
+import { coverFor } from './covers.js';
 const gc = createConsole($('scene'), { onPower: () => powerOn(), onConsole: () => explain(), tag: $('powertag') }).catch((e) => { console.error(e); return null; });
 
 // ---- remembered discs (file handles kept in IndexedDB; Chrome and Edge only) ----
@@ -35,37 +36,109 @@ function paintDisc(el, name) {
   el.querySelector('.label').textContent = pretty(name);
 }
 
-function card(name, sub, onPick, onRemove) {
-  const b = document.createElement('button'); b.className = 'disccard';
-  b.innerHTML = '<span class="mini"><span class="label"></span></span><span class="t"></span><span class="s"></span>';
-  paintDisc(b.querySelector('.mini'), name);
-  b.querySelector('.mini .label').textContent = '';
-  b.querySelector('.t').textContent = pretty(name); b.querySelector('.s').textContent = sub;
-  b.addEventListener('click', onPick);
-  if (onRemove) {
+// ---- the disc carousel: one sleeve in the middle (its disc slides out), neighbours shrink away ----
+const BUILTIN = [
+  { name: 'Blockamok Remix.dol', cover: 'blockamok', sub: '3D block dodging · MIT', url: 'games/blockamok/blockamok.dol', tips: 'Blockamok: Enter (Start) to fly, arrows to steer, D (Z) for options.' },
+  { name: 'Crafti.dol', cover: 'crafti', sub: '3D block building · GPL', url: 'games/crafti/crafti.dol', tips: 'Crafti: arrows walk, IJKL look (C-stick), S = jump (X), X = place block (A), Z = remove block (B), Enter = block list, D = save and quit (Z).' },
+  { name: 'Super Methane Brothers.dol', cover: 'methane', sub: 'Arcade platformer · GPL · 1–2 players', url: 'games/methane/methane.dol', tips: 'Super Methane Brothers: X (A) starts and fires gas — hold to suck in a trapped baddie, release to throw it. Arrows move, Enter pauses.' },
+  { name: 'Test scene.dol', cover: 'test', sub: 'Built-in homebrew demo', url: 'testrom/gxtest.dol' },
+  { name: 'CPU benchmark.dol', cover: 'bench', sub: 'Built-in homebrew benchmark', url: 'testrom/gxbench.dol' },
+];
+const carousel = $('carousel'), meta = $('meta'), dots = $('dots');
+let items = [], els = [], active = 0, dragged = false;
+
+function makeItem(it, i) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'item';
+  b.setAttribute('aria-label', pretty(it.name));
+  b.innerHTML = '<span class="disc"><img alt="" draggable="false"></span><span class="sleeve"><img alt="" draggable="false"></span>';
+  const art = coverFor(it.cover, it.name, pretty(it.name));
+  for (const im of b.querySelectorAll('img')) im.src = art;
+  b.addEventListener('click', () => { if (!dragged) activate(i); });
+  if (it.handle) {
     const x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Forget this disc';
-    x.addEventListener('click', (e) => { e.stopPropagation(); onRemove(); });
+    x.addEventListener('click', async (e) => { e.stopPropagation(); await forget(it.name); fillShelf(); });
     b.appendChild(x);
   }
   return b;
 }
-async function fillShelf() {
-  shelf.textContent = '';
-  shelf.appendChild(card('Your game…', 'Open a disc image from your computer', openFile));
-  for (const d of await remembered()) shelf.appendChild(card(d.name, 'Played before', () => pickHandle(d), async () => { await forget(d.name); fillShelf(); }));
-  // per-game controls, shown when the game starts and at the top of the Controls card
-  shelf.appendChild(card('Blockamok Remix.dol', '3D block dodging (MIT)', () => insert({ name: 'Blockamok Remix.dol', url: 'games/blockamok/blockamok.dol', tips: 'Blockamok: Enter (Start) to fly, arrows to steer, D (Z) for options.' })));
-  shelf.appendChild(card('Crafti.dol', '3D block building (GPL)', () => insert({ name: 'Crafti.dol', url: 'games/crafti/crafti.dol', tips: 'Crafti: arrows walk, IJKL look (C-stick), S = jump (X), X = place block (A), Z = remove block (B), Enter = block list, D = save and quit (Z).' })));
-  shelf.appendChild(card('Super Methane Brothers.dol', 'Free game (GPL) · 1–2 players', () => insert({ name: 'Super Methane Brothers.dol', url: 'games/methane/methane.dol', tips: 'Super Methane Brothers: X (A) starts and fires gas — hold to suck in a trapped baddie, release to throw it. Arrows move, Enter pauses.' })));
-  shelf.appendChild(card('Test scene.dol', 'Built-in homebrew demo', () => insert({ name: 'Test scene.dol', url: 'testrom/gxtest.dol' })));
-  shelf.appendChild(card('CPU benchmark.dol', 'Built-in homebrew benchmark', () => insert({ name: 'CPU benchmark.dol', url: 'testrom/gxbench.dol' })));
+async function fillShelf(focus) {
+  const keep = focus ?? items[active]?.name;
+  const saved = (await remembered()).map((d) => ({ name: d.name, sub: 'Played before · from your computer', handle: d }));
+  items = [...saved, ...BUILTIN.filter((b) => !saved.some((s) => s.name === b.name))];
+  shelf.textContent = ''; dots.textContent = '';
+  els = items.map((it, i) => shelf.appendChild(makeItem(it, i)));
+  items.forEach((it, i) => {
+    const d = document.createElement('button'); d.type = 'button'; d.setAttribute('aria-label', pretty(it.name));
+    d.addEventListener('click', () => go(i)); dots.appendChild(d);
+  });
+  const k = items.findIndex((it) => it.name === keep);
+  active = Math.max(0, k);
+  layout();
 }
+// place every sleeve from the middle outward; the middle one makes room for its disc on the right
+function layout() {
+  // labels first: reading offsetWidth below flushes styles, which would otherwise animate the first paint
+  [...dots.children].forEach((d, i) => d.setAttribute('aria-current', i === active));
+  const it = items[active];
+  if (it) { meta.querySelector('.t').textContent = pretty(it.name); meta.querySelector('.s').textContent = it.sub || ''; }
+  const cs = els[0]?.offsetWidth || 160, gap = cs * 0.1, out = cs * 0.34;
+  const scale = (o) => 1 - Math.min(Math.abs(o), 3) * 0.17;
+  const x = new Map([[active, -out / 2]]);
+  for (let i = active + 1, edge = out / 2 + cs / 2; i < items.length; i++) { const w = cs * scale(i - active); x.set(i, edge + gap + w / 2); edge += gap + w; }
+  for (let i = active - 1, edge = -out / 2 - cs / 2; i >= 0; i--) { const w = cs * scale(i - active); x.set(i, edge - gap - w / 2); edge -= gap + w; }
+  els.forEach((el, i) => {
+    const o = i - active, far = Math.abs(o) > 3;
+    el.style.transform = `translateX(${x.get(i)}px) scale(${scale(o)})`;
+    el.style.opacity = far ? 0 : [1, 0.6, 0.32, 0.14][Math.abs(o)];
+    el.style.zIndex = 10 - Math.abs(o);
+    el.style.visibility = far ? 'hidden' : '';
+    el.classList.toggle('active', o === 0);
+    el.classList.toggle('in', !!chosen && chosen.name === items[i].name);
+    el.tabIndex = o === 0 ? 0 : -1;
+  });
+}
+function go(i) {
+  i = Math.max(0, Math.min(items.length - 1, i));
+  if (i === active) return;
+  active = i; layout(); click(1400);
+}
+// a side sleeve comes to the middle; the middle one goes into the console (or, once in, powers on)
+function activate(i) {
+  if (i !== active) return go(i);
+  const it = items[i];
+  if (chosen?.name === it.name && intro.classList.contains('loaded')) return powerOn();
+  if (it.handle) pickHandle(it.handle); else insert(it);
+}
+$('addgame').addEventListener('click', openFile);
+addEventListener('keydown', (e) => {
+  if (intro.hidden || !$('help').hidden || e.target.closest?.('input, select, textarea')) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(active + (e.key === 'ArrowLeft' ? -1 : 1)); els[active]?.focus({ preventScroll: true }); }
+  else if (e.key === 'Enter' && !e.target.closest?.('button, a, label')) { e.preventDefault(); activate(active); }
+});
+// trackpad / wheel: one sleeve per notch, horizontal or vertical
+let wheelAcc = 0, wheelAt = 0;
+carousel.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  wheelAcc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (Math.abs(wheelAcc) > 40 && performance.now() > wheelAt) { go(active + Math.sign(wheelAcc)); wheelAcc = 0; wheelAt = performance.now() + 160; }
+}, { passive: false });
+// drag / swipe: steps one sleeve each time the pointer travels half a sleeve
+let dragX = null;
+carousel.addEventListener('pointerdown', (e) => { dragX = e.clientX; dragged = false; });
+addEventListener('pointermove', (e) => {
+  if (dragX === null) return;
+  const dx = e.clientX - dragX, step = (els[0]?.offsetWidth || 160) * 0.5;
+  if (Math.abs(dx) > 8) dragged = true;
+  if (Math.abs(dx) > step) { go(active - Math.sign(dx)); dragX = e.clientX; }
+});
+addEventListener('pointerup', () => { dragX = null; setTimeout(() => { dragged = false; }); });
+addEventListener('resize', layout);
 async function openFile() {
   if (window.showOpenFilePicker) {
     try {
       const [h] = await showOpenFilePicker({ types: [{ description: 'GameCube discs and programs', accept: { 'application/octet-stream': ['.iso', '.gcm', '.rvz', '.gcz', '.ciso', '.wia', '.dol', '.elf'] } }] });
       const file = await h.getFile();
-      remember(file.name, h).then(fillShelf);
+      remember(file.name, h).then(() => fillShelf(file.name));
       insert({ file, name: file.name });
     } catch (e) { if (e.name !== 'AbortError') $('file').click(); }
   } else $('file').click();
@@ -88,19 +161,20 @@ intro.addEventListener('drop', async (e) => {
   const h = item?.getAsFileSystemHandle ? await item.getAsFileSystemHandle().catch(() => null) : null;
   const f = e.dataTransfer.files[0] || (h && await h.getFile());
   if (!f) return;
-  if (h && h.kind === 'file') remember(f.name, h).then(fillShelf);
+  if (h && h.kind === 'file') remember(f.name, h).then(() => fillShelf(f.name));
   insert({ file: f, name: f.name });
 });
 
-// Step 2 in the list is a power button too.
-$('steppower').addEventListener('click', () => { if (chosen) powerOn(); else explain(); });
+// once a disc is in, the status line is a power button too
+hint.addEventListener('click', () => { if (chosen && intro.classList.contains('loaded')) powerOn(); });
+$('powertag').addEventListener('click', () => powerOn());
 // A visitor who clicks the lid or the tray expects it to open: say what to do instead.
 function explain() {
   if (busy) return;
-  if (!chosen) { say('No need to open it: pick a disc below and it goes in by itself.'); flashShelf(); }
-  else say('The disc is in. Press the glowing power button on top of the console to start.');
+  if (!chosen) { say('Tap a disc below to put it in'); flashShelf(); }
+  else say('Press power to start');
 }
-function flashShelf() { shelf.classList.remove('flash'); void shelf.offsetWidth; shelf.classList.add('flash'); shelf.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+function flashShelf() { shelf.classList.remove('flash'); void shelf.offsetWidth; shelf.classList.add('flash'); carousel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 function say(t) { hint.textContent = t; hint.classList.remove('pop'); void hint.offsetWidth; hint.classList.add('pop'); }
 
 // ---- the disc goes in ----
@@ -112,13 +186,14 @@ async function insert(d) {
   busy = true;
   chosen = d;
   window.gcwGameLabel = d.url ? pretty(d.name) : 'own game';   // never a visitor's own file name
+  layout();   // its sleeve shows empty: the disc is in the console
   intro.classList.remove('on', 'loaded');
   const c = await gc;
   let seen = false; try { seen = localStorage.getItem('gcw-played') === '1'; } catch { /* ignore */ }
   if (c) await c.insert(d.name, hue(d.name), seen);   // the disc animation only the first time
   window.gcwTrack?.('disc_selected', { game: window.gcwGameLabel, first_time: !seen });
   intro.classList.add('loaded'); intro.classList.remove('busy');
-  say(`${pretty(d.name)} is in. Press the glowing power button on the console.`);
+  say('Press power to start');
   busy = false;
   if (powerQueued) { powerQueued = false; powerOn(); }
 }
@@ -126,8 +201,8 @@ async function insert(d) {
 // ---- power on ----
 let powerQueued = false;   // power pressed while the disc was still going in: start once it is in
 async function powerOn() {
-  if (busy) { if (chosen && !intro.classList.contains('on')) { powerQueued = true; say('Starting as soon as the disc is in…'); } return; }
-  if (!chosen) { say('Choose a disc first: pick one below.'); flashShelf(); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
+  if (busy) { if (chosen && !intro.classList.contains('on')) { powerQueued = true; say('Starting…'); } return; }
+  if (!chosen) { say('Choose a disc first'); flashShelf(); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
   busy = true;
   // full screen has to be asked for right inside the click
   const stage = $('stage');
