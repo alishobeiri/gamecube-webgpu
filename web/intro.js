@@ -111,10 +111,12 @@ async function insert(d) {
   intro.scrollTo({ top: 0, behavior: 'smooth' });   // back up to the console to watch the disc go in
   busy = true;
   chosen = d;
+  window.gcwGameLabel = d.url ? pretty(d.name) : 'own game';   // never a visitor's own file name
   intro.classList.remove('on', 'loaded');
   const c = await gc;
   let seen = false; try { seen = localStorage.getItem('gcw-played') === '1'; } catch { /* ignore */ }
   if (c) await c.insert(d.name, hue(d.name), seen);   // the disc animation only the first time
+  window.gcwTrack?.('disc_selected', { game: window.gcwGameLabel, first_time: !seen });
   intro.classList.add('loaded'); intro.classList.remove('busy');
   say(`${pretty(d.name)} is in. Press the glowing power button on the console.`);
   busy = false;
@@ -145,6 +147,7 @@ async function powerOn() {
   intro.hidden = true; c?.stop();
   if (phone) window.gcw.load(file, chosen.name);
   try { localStorage.setItem('gcw-played', '1'); } catch { /* ignore */ }
+  window.gcwTrack?.('power_on', { game: window.gcwGameLabel });
   window.gcwOpts = { arrowsDpad: !!chosen.arrowsDpad };
   $('gametips').textContent = chosen.tips || ''; $('gametips').hidden = !chosen.tips;
   if (chosen.tips) setTimeout(() => window.gcwNotice?.(chosen.tips), 600);
@@ -311,6 +314,8 @@ document.addEventListener('touchend', (e) => {
       <span><button id="crashcopy">📋 Copy report</button><button id="crashsafe">Safe mode: no WebGPU</button><button id="crashsafe2">Safe mode: no translator</button><button id="crashx">Dismiss</button></span>`;
     $('ui').prepend(box);
     const text = Object.entries(last).map(([k, v]) => k + ': ' + v).join('\n');
+    window.gcwTrack?.('previous_crash', { game: /\.dol$/i.test(last.game || '') ? pretty(last.game) : 'own game', stats: last.stats, renderer: last.renderer,
+      cpu: last.cpu, jitoff: last.jitoff, memory_mib: last.memMiB, jit: last.jit, info: last.info });
     $('crashcopy').onclick = async () => {
       try { await navigator.clipboard.writeText('gc-webgpu crash report\n' + text); $('crashcopy').textContent = '✓ Copied'; }
       catch { const w = open('', '_blank'); if (w) w.document.body.innerText = text; }

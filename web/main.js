@@ -4,6 +4,8 @@
 import * as S from './shared.js';
 import { attachAudio } from '../audio/audio.js';
 import { initGPU, GpuRenderer } from './gpu.js';
+import './analytics.js';
+const track = (e, p) => window.gcwTrack?.(e, { game: window.gcwGameLabel || 'own game', ...p });
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -416,6 +418,7 @@ function fallBack(why) {
   if (fellBack) return;
   fellBack = true;
   log('Switching to the software renderer: ' + why);
+  track('renderer_fallback', { reason: why });
   notice(why + ' Switched to the software renderer — slower, but it works on this device.');
   $('renderer').value = 'software';
   return start();
@@ -428,8 +431,21 @@ function watchGpu(now) {
   const st = g.gpu.stats;
   if (now - gpuRunningSince > 7000 && !st.frames) fallBack(st.errors ? 'The graphics card reported errors and showed no picture.' : 'WebGPU showed no picture.');
 }
+let sampledFor = null, runningSince = 0;
+function sampleSpeed(now) {   // one 'game_running' event per game, after 20 s of play
+  const j = instances.find((i) => i.ready && i.state() === 2);
+  if (!j || !current) { runningSince = 0; return; }
+  runningSince ||= now;
+  if (sampledFor === current || now - runningSince < 20000) return;
+  sampledFor = current;
+  const g = instances.find((i) => i.gpuInfo);
+  track('game_running', { speed_pct: Math.round((j.speedAvg || 0) * 100), fps: Math.round(j.fps || 0), renderer: $('renderer').value,
+    cpu: $('cpu').value, jitoff: params.has('jitoff') ? params.get('jitoff') : defaultJitOff(), memory_mib: j.heap.byteLength / 1048576,
+    gpu_vendor: g?.gpuInfo?.vendor || '', gpu_architecture: g?.gpuInfo?.architecture || '', touch: matchMedia('(pointer:coarse)').matches });
+}
 function tick(now) {
   requestAnimationFrame(tick);
+  sampleSpeed(now);
   watchGpu(now);
   for (const i of instances) {
     if (!i.ready) continue;
