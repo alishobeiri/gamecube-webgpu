@@ -6,7 +6,7 @@ import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { RoomEnvironment } from './vendor/three/RoomEnvironment.js';
 
-export async function createConsole(host, { onPower, tag }) {
+export async function createConsole(host, { onPower, onConsole, tag }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -125,6 +125,7 @@ export async function createConsole(host, { onPower, tag }) {
   renderer.domElement.addEventListener('click', (e) => {
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;  // that was a drag
     if (hit(e)) onPower();
+    else if (ray.intersectObject(model, true).length) onConsole?.();   // the lid, tray or body: explain what to do
   });
 
   const clock = new THREE.Clock();

@@ -9,7 +9,7 @@ let busy = false;
 
 // ---- the 3D console ----
 import { createConsole } from './console3d.js';
-const gc = createConsole($('scene'), { onPower: () => powerOn(), tag: $('powertag') }).catch((e) => { console.error(e); return null; });
+const gc = createConsole($('scene'), { onPower: () => powerOn(), onConsole: () => explain(), tag: $('powertag') }).catch((e) => { console.error(e); return null; });
 
 // ---- remembered discs (file handles kept in IndexedDB; Chrome and Edge only) ----
 const db = new Promise((res) => {
@@ -89,6 +89,13 @@ intro.addEventListener('drop', async (e) => {
   insert({ file: f, name: f.name });
 });
 
+// A visitor who clicks the lid or the tray expects it to open: say what to do instead.
+function explain() {
+  if (busy) return;
+  if (!chosen) { say('No need to open it: pick a disc below and it goes in by itself.'); flashShelf(); }
+  else say('The disc is in. Press the glowing power button on top of the console to start.');
+}
+function flashShelf() { shelf.classList.remove('flash'); void shelf.offsetWidth; shelf.classList.add('flash'); shelf.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 function say(t) { hint.textContent = t; hint.classList.remove('pop'); void hint.offsetWidth; hint.classList.add('pop'); }
 
 // ---- the disc goes in ----
@@ -108,7 +115,7 @@ async function insert(d) {
 // ---- power on ----
 async function powerOn() {
   if (busy) return;
-  if (!chosen) { say('Choose a disc first.'); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
+  if (!chosen) { say('Choose a disc first: pick one below.'); flashShelf(); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
   busy = true;
   // full screen has to be asked for right inside the click
   const stage = $('stage');
