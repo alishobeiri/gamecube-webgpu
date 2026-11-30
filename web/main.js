@@ -77,8 +77,6 @@ function keyboardToPad() {
     if (b === undefined || (a !== undefined && a > b)) fromKeys[idx[neg]] = amount; else fromKeys[idx[pos]] = amount;
   };
   axis('ML', 'MR'); axis('MU', 'MD'); axis('CL', 'CR'); axis('CU', 'CD');
-  if (window.gcwOpts?.arrowsDpad)   // games whose menus only follow the D-pad: arrows drive it too
-    for (const [m, d] of [['MU', 'DU'], ['MD', 'DD'], ['ML', 'DL'], ['MR', 'DR']]) if (held.has(m)) fromKeys[idx[d]] = 1;
   for (const n of held.keys()) {
     if (/^[MC][UDLR]$/.test(n)) continue;
     fromKeys[idx[n]] = 1;
@@ -313,8 +311,6 @@ async function loadUrl(url) {
   load(await r.blob(), url.split('/').pop());
 }
 $('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) load(f, f.name); e.target.value = ''; });
-$('demo').addEventListener('click', () => loadUrl('testrom/gxtest.dol'));
-$('bench').addEventListener('click', () => loadUrl('testrom/gxbench.dol'));
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drag'); });
 addEventListener('dragleave', () => document.body.classList.remove('drag'));
 addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) load(f, f.name); });

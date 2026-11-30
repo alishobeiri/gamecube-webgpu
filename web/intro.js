@@ -31,10 +31,6 @@ const remembered = async () => ((await tx('readonly', (s) => s.getAll())) || [])
 // a disc's colours come from its name, so each game keeps its own look
 const hue = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
 const pretty = (name) => name.replace(/\.(iso|gcm|rvz|gcz|ciso|wia|dol|elf)$/i, '').replace(/\.nkit$/i, '').replace(/[_]+/g, ' ').replace(/\s*\((USA|Europe|Japan|En,[^)]*)\)/gi, '').trim();
-function paintDisc(el, name) {
-  el.style.setProperty('--h', hue(name));
-  el.querySelector('.label').textContent = pretty(name);
-}
 
 // ---- the disc carousel: one sleeve in the middle (its disc slides out), neighbours shrink away ----
 const BUILTIN = [
@@ -201,7 +197,7 @@ async function insert(d) {
 let powerQueued = false;   // power pressed while the disc was still going in: start once it is in
 async function powerOn() {
   if (busy) { if (chosen && !intro.classList.contains('on')) { powerQueued = true; say('Starting…'); } return; }
-  if (!chosen) { say('Choose a disc first'); flashShelf(); intro.classList.add('nudge'); setTimeout(() => intro.classList.remove('nudge'), 600); return; }
+  if (!chosen) { say('Choose a disc first'); flashShelf(); return; }
   busy = true;
   // full screen has to be asked for right inside the click
   const stage = $('stage');
@@ -222,7 +218,6 @@ async function powerOn() {
   if (phone) window.gcw.load(file, chosen.name);
   try { localStorage.setItem('gcw-played', '1'); } catch { /* ignore */ }
   window.gcwTrack?.('power_on', { game: window.gcwGameLabel });
-  window.gcwOpts = { arrowsDpad: !!chosen.arrowsDpad };
   $('gametips').textContent = chosen.tips || ''; $('gametips').hidden = !chosen.tips;
   if (chosen.tips) setTimeout(() => window.gcwNotice?.(chosen.tips), 600);
   if (helpAuto() && !matchMedia('(pointer:coarse)').matches) setTimeout(openHelp, 1400);   // keyboard help; phones get the touch pad
