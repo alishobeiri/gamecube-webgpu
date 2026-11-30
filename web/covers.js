@@ -147,7 +147,11 @@ function generic(name, title) {
 const ART = { blockamok, crafti, methane, test: testScene, bench: benchmark };
 const cache = new Map();
 /** Cover art for a disc: `key` names a bundled game's art; anything else is drawn from `name`. */
+// Bundled games use real frames captured from the game itself (web/img/covers); the drawings above
+// remain as a fallback and for discs people bring themselves.
+const PHOTO = new Set(['blockamok', 'crafti', 'methane', 'test', 'bench']);
 export function coverFor(key, name, title) {
+  if (PHOTO.has(key)) return `web/img/covers/${key}.jpg`;
   const id = ART[key] ? key : 'n:' + name;
   if (!cache.has(id)) cache.set(id, ART[key] ? ART[key]() : generic(name, title || name));
   return cache.get(id);

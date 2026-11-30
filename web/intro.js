@@ -328,7 +328,6 @@ function chime() {
   } catch { /* no sound */ }
 }
 
-if (new URLSearchParams(location.search).has('classic')) intro.hidden = true;
 fillShelf();
 
 // ---- on-screen controller for touch screens (shown in the play view) ----

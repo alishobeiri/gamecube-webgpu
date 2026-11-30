@@ -527,8 +527,6 @@ if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
   if (params.has('autoload')) setTimeout(() => loadUrl(params.get('autoload')), 500);
 }
 window.gcw = { instances, S, load, loadUrl, cmp, setTouch, fallBack };   // for debugging from the console
-// The console intro shows first; the emulator (and its memory) is started only when a game is loaded,
-// so phones never hold both the 3D scene and the emulator. The classic view starts it straight away.
+// The console screen is the only way in: the emulator (and its memory) starts when a game is loaded,
+// so phones never hold both the 3D scene and the emulator.
 let started = false;
-const introUp = document.getElementById('intro') && !params.has('classic') && !params.has('demo') && !params.has('bench');
-if (!introUp) { started = true; start().then(() => { if (params.has('demo')) loadUrl('testrom/gxtest.dol'); else if (params.has('bench')) loadUrl('testrom/gxbench.dol'); }); }
