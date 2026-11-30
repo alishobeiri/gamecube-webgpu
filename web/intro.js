@@ -42,7 +42,6 @@ const BUILTIN = [
   { name: 'Crafti.dol', cover: 'crafti', sub: '3D block building · GPL', url: 'games/crafti/crafti.dol', tips: 'Crafti: arrows walk, IJKL look (C-stick), S = jump (X), X = place block (A), Z = remove block (B), Enter = block list, D = save and quit (Z).' },
   { name: 'Super Methane Brothers.dol', cover: 'methane', sub: 'Arcade platformer · GPL · 1–2 players', url: 'games/methane/methane.dol', tips: 'Super Methane Brothers: X (A) starts and fires gas — hold to suck in a trapped baddie, release to throw it. Arrows move, Enter pauses.' },
   { name: 'Test scene.dol', cover: 'test', sub: 'Built-in homebrew demo', url: 'testrom/gxtest.dol' },
-  { name: 'CPU benchmark.dol', cover: 'bench', sub: 'Built-in homebrew benchmark', url: 'testrom/gxbench.dol' },
 ];
 const carousel = $('carousel'), meta = $('meta'), dots = $('dots');
 let items = [], els = [], active = 0, dragged = false;
