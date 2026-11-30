@@ -13,8 +13,9 @@ program is GPL-compatible. Dolphin source: commit `44a1e006d172b426c489581ee1c36
 cloned unmodified. **No vendor patches are needed** (`patches/` is empty): everything is done with a
 force-included header (`src/compat.h`), CMake options (`cmake/`), and two linker wraps.
 
-This port is maintained separately from upstream Dolphin. No games, BIOS/IPL dumps or other downloads are included. The two test programs in
-`testrom/` are generated from scratch by `tools/mkdol.py`.
+This port is maintained separately from upstream Dolphin. No games, BIOS/IPL dumps or other
+downloads are included. The two test programs in `testrom/` are generated from scratch by
+`tools/mkdol.py`.
 
 ## Build and run
 
@@ -29,9 +30,14 @@ Clone with `--recurse-submodules` to get Dolphin.
 ./build.sh
 ```
 
-Run `python3 tools/serve.py` from the repository root. The server adds the cross-origin isolation
-headers that WebAssembly threads need. Open
-`http://localhost:8772/`. Use a browser with WebGPU (tested in a Chromium-based browser).
+Run the local server from the repository root.
+
+```bash
+python3 tools/serve.py
+```
+
+Open [http://localhost:8772/](http://localhost:8772/) in a browser with WebGPU support.
+The server sends the cross-origin isolation headers that WebAssembly threads require.
 
 On the page: drop a `.dol`, `.elf`, `.iso`, `.gcm` or `.rvz` file (or use "Open file…"), or press
 "Built-in test scene". Keyboard: X=A, Z=B, S=X, A=Y, D=Z, Enter=Start, Q/W=L/R, arrows = control
