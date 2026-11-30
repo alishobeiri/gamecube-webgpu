@@ -241,7 +241,7 @@
   /* ---- fit the whole console screen on one screen: the console takes what the shelf leaves ---- */
   #intro { grid-template-rows:minmax(0, 1fr) auto; }
   #scene { min-height:0; }
-  #ui { padding:0 12px 12px; }
+  #ui { padding:0 12px 12px; width:100%; max-width:640px; justify-self:center; }
   #shelf { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; max-width:600px; margin:0 auto; }
   .disccard, #shelf .disccard { min-width:0; max-width:none; width:auto; padding:7px 10px 7px 7px; }
   .disccard .mini { width:32px; height:32px; }
@@ -251,11 +251,6 @@
   #pickhint { margin:0 0 4px; font-size:13px; }
   #hint { margin:8px 0 4px; font-size:13px; }
   #ui .credit { margin:6px 0 0; font-size:10px; }
-  /* wide screens: console on the left, discs on the right */
-  @media (min-width:900px) and (min-aspect-ratio:5/4) {
-    #intro { grid-template-columns:minmax(0, 1.15fr) minmax(400px, 1fr); grid-template-rows:minmax(0, 1fr); }
-    #ui { align-self:center; padding:16px 28px 16px 0; }
-  }
 </style>
 </head>
 <body>
@@ -316,7 +311,7 @@
     <div id="shelf"></div>
     <p class="credit">Free games, each with its licence and source: <a href="games/blockamok/SOURCE.txt">Blockamok Remix</a> (MIT, Mode8fx / Carl Riis) · <a href="games/crafti/SOURCE.txt">Crafti</a> (GPL, Fabian Vogt; textures PureBDcraft, CC BY 3.0) · <a href="games/methane/SOURCE.txt">Super Methane Brothers</a> (GPL, Mark Page / Apache Software, port by Infact).</p>
     <p id="hint">Tap a disc to put it in (or drop a game file onto the console). Drag the console to turn it.</p>
-    <p class="row"><label><input id="fsopt" type="checkbox" checked> Play full screen</label> · <button id="skip" class="link">Skip to the classic view</button></p>
+    <p class="row"><label><input id="fsopt" type="checkbox"> Play full screen</label></p>
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "./web/vendor/three/three.module.min.js" } }</script>

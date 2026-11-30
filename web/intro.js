@@ -223,7 +223,6 @@ addEventListener('keyup', (e) => padCallouts.get(e.code)?.classList.remove('on')
 addEventListener('blur', () => { for (const g of padCallouts.values()) g.classList.remove('on'); });
 $('more').addEventListener('click', () => document.body.classList.toggle('panel'));
 $('fsbtn').addEventListener('click', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
-$('skip').addEventListener('click', () => { intro.hidden = true; });
 $('stage').addEventListener('dblclick', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
 $('eject').addEventListener('click', () => location.reload());
 
