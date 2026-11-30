@@ -147,6 +147,8 @@
   #ui h2 { margin:0 0 10px; font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:#a89ff0; font-weight:600; }
   @keyframes spin { to { rotate: 360deg; } }
   @keyframes pop { 40% { transform: scale(1.06); color:#fff; } }
+  #eject { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; white-space:nowrap; flex:none; }
+  #eject:hover { background:#8f80ff; }
   #crashbox { max-width:560px; margin:0 auto 12px; padding:10px 14px; border-radius:12px; background:#3a1d1dcc; border:1px solid #ff6b6b66; color:#ffd6d6; font-size:13px; }
   #crashbox span { display:flex; gap:8px; justify-content:center; margin-top:8px; flex-wrap:wrap; }
   /* ---- fit the whole console screen on one screen: the console takes what the shelf leaves ---- */
@@ -212,6 +214,7 @@
 </head>
 <body>
 <header>
+  <button id="eject" title="Stop the game and go back to the console to pick another">← Back to games</button>
   <h1>gc-webgpu</h1>
   <label class="file">Open file…<input id="file" type="file" accept=".dol,.elf,.iso,.gcm,.rvz,.gcz,.ciso,.wia" hidden></label>
   <label class="opt">Picture <select id="renderer"><option value="webgpu">WebGPU</option><option value="software">Software (reference)</option><option value="compare">Compare both</option><option value="none">None (CPU speed test)</option></select></label>
@@ -220,7 +223,6 @@
   <label class="opt"><input id="dual" type="checkbox" checked> Graphics on its own thread</label>
   <label class="opt"><input id="uncap" type="checkbox"> No speed limit</label>
   <span class="opt" style="display:flex;gap:6px;align-items:center"><select id="slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><button id="save" disabled title="Save state (F5)">Save state</button><button id="loadst" disabled title="Load state (F7)">Load state</button></span>
-  <button id="eject" title="Back to the console">⏏ Eject</button>
   <button id="helpbtn" title="Show the controls (?)">🎮 Controls</button>
   <button id="more" title="Controller keys, status and settings">⚙ More</button>
   <button id="fsbtn" title="Full screen (or double-click the picture)">⛶</button>
