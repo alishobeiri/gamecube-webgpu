@@ -37,14 +37,17 @@
   #info b { color:var(--text); }
   /* ---- play view: same backdrop as the console intro, controls float on top and fade away ---- */
   body.playing { min-height:100vh; background: radial-gradient(1200px 700px at 50% 38%, #2a2560 0%, #14122c 55%, #07070f 100%); background-attachment:fixed; }
-  body.playing header { position:relative; z-index:5; margin:10px auto 0; width:max-content; max-width:calc(100vw - 24px);
-    border:1px solid #ffffff1f; border-radius:14px; background:#14122ccc; backdrop-filter:blur(12px); flex-wrap:nowrap; transition: opacity .4s, translate .4s; }
+  body.playing header { position:relative; z-index:5; flex:none; margin:10px auto 0; width:max-content; max-width:calc(100vw - 24px);
+    border:1px solid #ffffff1f; border-radius:14px; background:#14122ccc; backdrop-filter:blur(12px); flex-wrap:wrap; justify-content:center; transition: opacity .4s, translate .4s; }
   body.playing header h1, body.playing header label.file, body.playing header label.opt { display:none; }
   body.playing #stats { margin-left:6px; }
   body.playing main { display:block; padding:0; }
   body.playing aside { display:none; }
   body.playing.panel aside { display:flex; position:fixed; z-index:4; right:12px; top:70px; bottom:12px; overflow:auto; width:330px; }
-  body.playing #stage { max-width:none; margin:0 auto; width:min(94vw, calc((100vh - 124px) * 4 / 3)); padding-top:12px; }
+  /* the game view is exactly one screen: toolbar on top, the picture as large as fits below it */
+  body.playing { display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
+  body.playing main { flex:1 1 auto; min-height:0; container-type:size; display:flex; justify-content:center; padding:12px 12px 12px; }
+  body.playing #stage { max-width:none; margin:0; flex:none; width:min(100cqw, calc(100cqh * 4 / 3)); padding:0; }
   body.playing #views canvas { border-radius:10px; box-shadow: 0 0 0 1px #ffffff14, 0 30px 90px #000a, 0 0 120px #6a5ad855; }
   body.playing .tag, body.playing #drop { display:none; }
   #more { display:none; }
@@ -88,11 +91,10 @@
   #touchpad { display:none; }
   @media (pointer:coarse) {
     body.playing:not(.haspad) #touchpad { display:block; position:fixed; z-index:6; left:0; right:0; bottom:0; height:min(42vh, 300px); pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none; }
-    body.playing:not(.haspad) #stage { padding-top:8px; width:min(100vw, calc((58vh - 104px) * 4 / 3)); }
+    body.playing:not(.haspad) main { padding:8px 0 calc(min(42vh, 300px) + 8px); }   /* the picture sits above the touch controller */
     body.playing header { margin:6px 6px 0; width:auto; max-width:none; flex-wrap:wrap; justify-content:center; gap:6px; padding:6px 8px; }
     body.playing header button, body.playing header select { padding:4px 8px; font-size:12px; white-space:nowrap; }
     body.playing #stats { display:none; }
-    body.playing { overflow:hidden; height:100dvh; }   /* the game view never scrolls on a phone */
   }
   #touchpad, #touchpad * { touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
   body.playing { touch-action:none; overscroll-behavior:none; }
@@ -115,7 +117,7 @@
   #touchpad .tl .z { width:52px; background:#7b5cffaa; }
   @media (pointer:coarse) and (orientation:landscape) {
     body.playing:not(.haspad) #touchpad { top:0; height:auto; }
-    body.playing:not(.haspad) #stage { width:min(calc(100vw - 420px), calc((100vh - 16px) * 4 / 3)); }
+    body.playing:not(.haspad) main { padding:8px 210px; }   /* controls on both sides of the picture */
   }
   #notice { position:absolute; left:50%; top:16px; translate:-50% 0; z-index:3; max-width:min(90%, 520px); padding:10px 14px; border-radius:12px; background:#14122ce8; border:1px solid #ffb02080; color:#ffe3a8; font-size:13px; text-align:center; transition: opacity .6s; }
   #notice.gone { opacity:0; pointer-events:none; }
