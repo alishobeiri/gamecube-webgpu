@@ -145,6 +145,7 @@ class Instance {
     view.append(this.canvas, tag); $('views').appendChild(view); this.view = view;
     const wurl = new URL('./host-worker.js', import.meta.url);
     wurl.searchParams.set('mem', String(memoryMiB()));
+    wurl.searchParams.set('cardWriter', instances.length ? '0' : '1');
     if (matchMedia('(pointer:coarse)').matches) wurl.searchParams.set('grow', '0');   // fixed size on phones
     this.worker = new Worker(wurl, { type: 'module' });
     this.readyPromise = new Promise((res) => { this._res = res; });
@@ -153,6 +154,12 @@ class Instance {
   }
   onMessage(m) {
     if (m.t === 'fsdata') { const r = this.fsWait?.[m.id]; if (r) { delete this.fsWait[m.id]; r(m.data); } return; }
+    if (m.t === 'card-saved') { notice('In-game save stored in this browser.'); return; }
+    if (m.t === 'card-error') {
+      log(`[${this.label}] Memory-card storage error: ${m.s}`);
+      notice('Could not access browser storage for in-game saves. Progress may not survive closing this page.');
+      return;
+    }
     if (m.t === 'log') { if (!/^\s*$/.test(m.s)) log(`[${this.label}] ${m.s}`); }
     else if (m.t === 'fatal') { log(`[${this.label}] FATAL ${m.s}`); $('info').textContent = 'The emulator core failed to start: ' + m.s; }
     else if (m.t === 'memory') {
@@ -184,9 +191,21 @@ class Instance {
     Atomics.store(this.u32, (this.shared + S.JIT_OFF) >> 2, params.has('jitoff') ? Number(params.get('jitoff')) : defaultJitOff());
     this.meas = null; this.speedAvg = null; this.pending = null;
     // release a core that is waiting for a frame go-ahead, so it can stop
+    this.releaseFrameWait();
+    this.worker.postMessage({ t: 'file', file, name });
+  }
+  releaseFrameWait() {
     Atomics.store(this.u32, (this.shared + S.ABORT_WAIT) >> 2, 1);
     Atomics.notify(this.i32, (this.shared + S.SW_ACK) >> 2); Atomics.notify(this.i32, (this.shared + S.FRAMES_DONE) >> 2);
-    this.worker.postMessage({ t: 'file', file, name });
+  }
+  stopAndFlush() {
+    if (!this.ready) return Promise.resolve();
+    this.releaseFrameWait();
+    let timeout;
+    const deadline = new Promise(resolve => {
+      timeout = setTimeout(() => resolve('the emulator did not confirm the save'), 10000);
+    });
+    return Promise.race([this.fs('stop-and-flush'), deadline]).finally(() => clearTimeout(timeout));
   }
   stat(off) { return this.f32[(this.shared + off) >> 2]; }
   shown() { return this.gpu ? this.gpu.stats.frames : this.frames; }
@@ -275,16 +294,26 @@ function wantedBackends() {
   const r = $('renderer').value;
   return r === 'compare' ? ['webgpu', 'software'] : [r];
 }
+let startGeneration = 0;
 async function start() {
+  const generation = ++startGeneration;
+  if (instances.length) {
+    const errors = (await Promise.all(instances.map(i => i.stopAndFlush()))).filter(Boolean);
+    if (generation !== startGeneration) return;
+    if (errors.length) { notice('Could not restart while saving: ' + errors.join('; ')); return; }
+  }
   for (const i of instances) i.destroy();
   instances.length = 0;
   const names = { webgpu: 'WebGPU', software: 'Software renderer', none: 'No picture' };
   for (const b of wantedBackends()) instances.push(new Instance(b, names[b]));
   $('info').textContent = 'Loading the emulator core…';
   await Promise.all(instances.map((i) => i.readyPromise));
+  if (generation !== startGeneration) return;
   try {
     for (const i of instances) if (i.backend === 'webgpu') await i.setupGpu();
+    if (generation !== startGeneration) return;
   } catch (e) {
+    if (generation !== startGeneration) return;
     log(String(e.stack || e));
     if ($('renderer').value === 'webgpu') return fallBack('WebGPU could not be started (' + e.message + ').');
     $('info').textContent = 'WebGPU could not be started: ' + e.message + ' — choose the Software picture instead.';
@@ -422,6 +451,18 @@ function fallBack(why) {
   return start();
 }
 window.gcwNotice = notice;
+$('eject').addEventListener('click', async () => {
+  const button = $('eject');
+  button.disabled = true;
+  try {
+    const errors = (await Promise.all(instances.map(i => i.stopAndFlush()))).filter(Boolean);
+    if (errors.length) throw new Error(errors.join('; '));
+    location.reload();
+  } catch (error) {
+    notice('Could not finish saving before going back: ' + error.message);
+    button.disabled = false;
+  }
+});
 function watchGpu(now) {
   const g = instances.find((i) => i.backend === 'webgpu' && i.gpu);
   if (!g || fellBack || g.state() !== 2) { gpuRunningSince = 0; return; }

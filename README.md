@@ -31,6 +31,15 @@ Connect a controller and press a button, use the touch controls, or play with th
 
 **F5** saves to the selected slot and **F7** loads it. Each game has three save-state slots stored in this browser.
 
+A game's own save menu writes to its virtual memory card, separately from the
+toolbar's save states. Wait for “In-game save stored in this browser” before
+closing the page. The Back to Games button waits for the core to stop and flush
+pending writes. Both kinds of saves stay in the same browser profile and site;
+clearing site data removes them. Avoid editing the same in-game save in two
+tabs at once.
+
+To test memory-card persistence locally: `npm ci --prefix tools && npm test --prefix tools`.
+
 ## Run locally
 
 The repository includes the compiled emulator. To serve it locally, you only need Python 3.
