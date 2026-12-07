@@ -4,16 +4,47 @@
 // Dropped files are mounted with WORKERFS, so disc images are read from disk on demand
 // (File.slice + FileReaderSync) instead of being copied into WebAssembly memory.
 import createDolphin from './dolphin.js';
+import { restoreMemoryCard } from './memory-card.js';
+import { CORE_STATE, HOST_ALIVE } from './shared.js';
 
 let M = null;
 let mountCount = 0;
 let lastMount = null;
+let waitForCardWrites = async () => {};
+let pendingBoots = 0;
 const post = (m, transfer) => self.postMessage(m, transfer || []);
 
 function command(text) {
   const p = M.stringToNewUTF8(text);
   M._gc_command(p);
   M._free(p);
+}
+
+// Wait until StopCore has flushed the emulated card and destroyed the card
+// device. Its final file closes can schedule additional IndexedDB writes.
+async function stopAndFlush(id) {
+  try {
+    const read = offset => Atomics.load(new Uint32Array(M.wasmMemory.buffer), (M._gc_shared() + offset) >> 2);
+    command('stop');
+    const deadline = Date.now() + 8000;
+    const waitUntil = async condition => {
+      while (!condition()) {
+        if (Date.now() >= deadline) throw new Error('the emulator did not stop in time');
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    };
+    // A boot can be queued while CORE_STATE still says "no game". Wait for
+    // the boot receipt, then for a fresh host sample and the stopped state.
+    await waitUntil(() => pendingBoots === 0);
+    const hostBefore = read(HOST_ALIVE);
+    const nextSample = Date.now() + 300;   // host publishes CORE_STATE every 250ms
+    await waitUntil(() => Date.now() >= nextSample &&
+      ((read(HOST_ALIVE) - hostBefore) >>> 0) >= 2 && read(CORE_STATE) === 100);
+    await waitForCardWrites();
+    post({ t: 'fsdata', id, data: null });
+  } catch (error) {
+    post({ t: 'fsdata', id, data: error?.message || String(error) });
+  }
 }
 
 function unmountLast() {
@@ -27,6 +58,8 @@ self.onmessage = (e) => {
   if (!M) return;
   if (m.t === 'cmd') {
     command(m.text);
+  } else if (m.t === 'stop-and-flush') {
+    stopAndFlush(m.id);
   } else if (m.t === 'fsread') {            // hand a file from the emulator's file system to the page (save states)
     let data = null;
     try { data = M.FS.readFile(m.path); } catch (err) {}
@@ -46,6 +79,7 @@ self.onmessage = (e) => {
     const old = lastMount;
     M.FS.mount(M.WORKERFS, { blobs: [{ name: m.name, data: m.file }] }, dir);
     lastMount = dir;
+    pendingBoots++;
     command('boot ' + dir + '/' + m.name);
     if (old) setTimeout(() => { try { M.FS.unmount(old); M.FS.rmdir(old); } catch (err) {} }, 3000);
   }
@@ -64,9 +98,22 @@ createDolphin({
   wasmMemory,
   print: (s) => post({ t: 'log', s }),
   printErr: (s) => post({ t: 'log', s, err: true }),
-  onNotify: (kind, text) => post({ t: 'notify', kind, text }),
+  onNotify: (kind, text) => {
+    if (pendingBoots > 0 && (kind === 'booted' || kind === 'error')) pendingBoots--;
+    post({ t: 'notify', kind, text });
+  },
   onAbort: (what) => post({ t: 'log', s: 'ABORT ' + what + '\n' + new Error().stack, err: true }),
-}).then((mod) => {
+}).then(async (mod) => {
+  const failed = (error) => post({ t: 'card-error', s: error?.message || String(error) });
+  try {
+    waitForCardWrites = await restoreMemoryCard(mod.FS, self.indexedDB, {
+      writable: q.get('cardWriter') !== '0',
+      saved: () => post({ t: 'card-saved' }),
+      failed,
+    });
+  } catch (error) {
+    failed(error);
+  }
   M = mod;
   post({ t: 'log', s: '[startup] emulator loaded' });
   post({ t: 'memory', buffer: M.wasmMemory.buffer, shared: M._gc_shared(), audio: M._gc_audio() });

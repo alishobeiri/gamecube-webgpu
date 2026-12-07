@@ -9,3 +9,5 @@ vendor/emsdk/
 _t/
 timelapse.mp4
 _deploy/
+
+node_modules/

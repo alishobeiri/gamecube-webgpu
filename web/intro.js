@@ -298,7 +298,6 @@ addEventListener('blur', () => { for (const g of padCallouts.values()) g.classLi
 $('more').addEventListener('click', () => document.body.classList.toggle('panel'));
 $('fsbtn').addEventListener('click', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
 $('stage').addEventListener('dblclick', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
-$('eject').addEventListener('click', () => location.reload());
 
 // ---- small sounds, synthesized (nothing copied) ----
 let ac;
