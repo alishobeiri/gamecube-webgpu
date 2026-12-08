@@ -37,7 +37,8 @@
   .settings-shell { padding:18px; }
   .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
   .settings-heading h2 { font-size:20px; line-height:1.1; letter-spacing:-.025em; margin:0; font-weight:650; }
-  .settings-close { width:40px; height:40px; padding:0; border-radius:50%; color:#d9d5eb; background:#ffffff09; border-color:#ffffff18; font-size:22px; line-height:1; }
+  .settings-close { display:grid; place-items:center; width:40px; height:40px; padding:0; border-radius:50%; color:#d9d5eb; background:#ffffff09; border-color:#ffffff18; }
+  .settings-close svg { display:block; width:18px; height:18px; }
   .settings-section { border:1px solid #ffffff14; border-radius:13px; padding:11px 13px; background:#ffffff06; }
   .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:40px; font-weight:580; }
   .settings-row select { min-height:38px; background:#292639; border-color:#ffffff20; border-radius:9px; padding:6px 9px; max-width:58%; }
@@ -51,8 +52,12 @@
   .settings-details summary { display:flex; align-items:center; justify-content:space-between; min-height:42px; cursor:pointer;
     padding:8px 12px; list-style:none; color:#c0b9d0; font-size:13px; }
   .settings-details summary::-webkit-details-marker { display:none; }
-  .settings-details summary::after { content:"+"; font-size:16px; color:#a9a0bf; }
-  .settings-details[open] summary::after { content:"−"; }
+  .settings-details summary:hover { background:#ffffff06; }
+  .settings-disclosure { display:flex; gap:6px; align-items:center; color:#a9a0bf; font-size:12px; }
+  .settings-disclosure svg { display:block; width:15px; height:15px; }
+  .settings-disclosure .when-open, .settings-details[open] .settings-disclosure .when-closed { display:none; }
+  .settings-details[open] .settings-disclosure .when-open { display:inline; }
+  .settings-details[open] .settings-disclosure svg { transform:rotate(180deg); }
   .settings-detail-content { padding:2px 12px 13px; }
   .settings-detail-content #diagbtn { margin:8px 0; }
   .settings-detail-content #gpuinfo, .settings-detail-content #jitinfo,
@@ -296,7 +301,7 @@
   <div class="settings-shell">
     <div class="settings-heading">
       <h2 id="settings-title">Settings</h2>
-      <button id="settings-close" class="settings-close" type="button" aria-label="Close settings" autofocus>×</button>
+      <button id="settings-close" class="settings-close" type="button" aria-label="Close settings" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
     </div>
     <div class="settings-section">
       <div class="settings-row">
@@ -313,11 +318,11 @@
       <button id="settings-controls" class="settings-action" type="button">Controls &amp; shortcuts <span aria-hidden="true">›</span></button>
     </div>
     <details class="settings-details">
-      <summary>Controller inputs</summary>
+      <summary>Controller inputs<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></summary>
       <div class="settings-detail-content"><div id="pad"></div></div>
     </details>
     <details class="settings-details">
-      <summary>Diagnostics</summary>
+      <summary>Diagnostics<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></summary>
       <div class="settings-detail-content">
         <p id="info">Starting…</p>
         <p id="gpuinfo"></p><p id="jitinfo"></p><p id="padinfo"></p><p id="diff"></p>
