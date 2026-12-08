@@ -40,8 +40,24 @@
   .settings-close { display:grid; place-items:center; width:40px; height:40px; padding:0; border-radius:50%; color:#d9d5eb; background:#ffffff09; border-color:#ffffff18; }
   .settings-close svg { display:block; width:18px; height:18px; }
   .settings-section { border:1px solid #ffffff14; border-radius:13px; padding:11px 13px; background:#ffffff06; }
-  .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:40px; font-weight:580; }
-  .settings-row select { min-height:38px; background:#292639; border-color:#ffffff20; border-radius:9px; padding:6px 9px; max-width:58%; }
+  .ratio-picker { min-width:0; margin:0; border:0; padding:0; }
+  .ratio-picker legend { padding:0; margin:0 0 9px; font-weight:600; }
+  .ratio-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .ratio-choice { position:relative; min-width:0; cursor:pointer; }
+  .ratio-choice input { position:absolute; width:1px; height:1px; clip-path:inset(50%); margin:0; overflow:hidden; }
+  .ratio-tile { display:grid; justify-items:start; align-content:start; gap:8px; position:relative; min-height:87px;
+    padding:9px 10px; border:1px solid #ffffff17; border-radius:10px; background:#14131d; }
+  .ratio-choice:hover .ratio-tile { border-color:#9489c4; }
+  .ratio-choice input:focus-visible + .ratio-tile { outline:2px solid #c7baff; outline-offset:2px; }
+  .ratio-choice input:checked + .ratio-tile { background:#28223b; border-color:#a596f0; }
+  .ratio-shape { height:27px; aspect-ratio:4 / 3; border:1.5px solid #a29ab9; border-radius:4px; background:#ffffff08; }
+  .ratio-shape.wide { aspect-ratio:16 / 9; }
+  .ratio-choice input:checked + .ratio-tile .ratio-shape { border-color:#c7b9ff; background:#aa93ff22; }
+  .ratio-check { position:absolute; top:8px; right:8px; width:15px; height:15px; color:#d7caff; visibility:hidden; }
+  .ratio-choice input:checked + .ratio-tile .ratio-check { visibility:visible; }
+  .ratio-text { display:flex; gap:3px 6px; flex-wrap:wrap; align-items:baseline; line-height:1.2; }
+  .ratio-text strong { font-size:15px; letter-spacing:-.015em; }
+  .ratio-text small { color:#b8b0cd; font-size:11px; }
   .settings-hint { color:#b0a9c4; margin:5px 0 0; font-size:12px; line-height:1.45; }
   .settings-actions { display:grid; gap:5px; margin:10px 0; }
   .settings-action { display:flex; justify-content:space-between; align-items:center; text-align:left; gap:8px; min-height:42px;
@@ -304,14 +320,28 @@
       <button id="settings-close" class="settings-close" type="button" aria-label="Close settings" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
     </div>
     <div class="settings-section">
-      <div class="settings-row">
-        <label for="display-ratio">Aspect ratio</label>
-        <select id="display-ratio" aria-describedby="display-ratio-hint">
-          <option value="4:3">4:3 (standard)</option>
-          <option value="16:9">16:9 (stretch)</option>
-        </select>
-      </div>
-      <p id="display-ratio-hint" class="settings-hint">For games with a widescreen mode, use 16:9. Other games will stretch.</p>
+      <fieldset id="display-ratio" class="ratio-picker" aria-describedby="display-ratio-hint">
+        <legend>Aspect ratio</legend>
+        <div class="ratio-options">
+          <label class="ratio-choice">
+            <input type="radio" name="aspect-ratio" value="4:3" checked>
+            <span class="ratio-tile">
+              <span class="ratio-shape" aria-hidden="true"></span>
+              <svg class="ratio-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"><path d="m5 12 4 4 10-10"/></svg>
+              <span class="ratio-text"><strong>4:3</strong><small>Standard</small></span>
+            </span>
+          </label>
+          <label class="ratio-choice">
+            <input type="radio" name="aspect-ratio" value="16:9">
+            <span class="ratio-tile">
+              <span class="ratio-shape wide" aria-hidden="true"></span>
+              <svg class="ratio-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"><path d="m5 12 4 4 10-10"/></svg>
+              <span class="ratio-text"><strong>16:9</strong><small>Stretch</small></span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+      <p id="display-ratio-hint" class="settings-hint">Use 16:9 with a game’s widescreen mode. It stretches the picture in 4:3 games.</p>
     </div>
     <div class="settings-actions">
       <button id="game-only-btn" class="settings-action" type="button" title="Game-only fullscreen (Shift+V)">Game-only fullscreen <span aria-hidden="true">⛶</span></button>

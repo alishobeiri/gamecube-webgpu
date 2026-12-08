@@ -325,18 +325,17 @@ $('settings-controls').addEventListener('click', () => {
 
 // Presentation only: don't restart the emulator or alter its internal resolution.
 const displayRatio = $('display-ratio');
-// Leave arrow keys and Enter to the native select while it has focus.
-for (const type of ['keydown', 'keyup'])
-  displayRatio.addEventListener(type, (event) => event.stopPropagation());
+const ratioChoices = displayRatio.querySelectorAll('input[name="aspect-ratio"]');
 function setDisplayRatio(value) {
   const ratio = value === '16:9' ? '16:9' : '4:3';
   document.body.dataset.displayRatio = ratio;
-  displayRatio.value = ratio;
+  for (const choice of ratioChoices) choice.checked = choice.value === ratio;
 }
 try { setDisplayRatio(localStorage.getItem('gcw-display-ratio')); } catch { setDisplayRatio('4:3'); }
-displayRatio.addEventListener('change', () => {
-  setDisplayRatio(displayRatio.value);
-  try { localStorage.setItem('gcw-display-ratio', displayRatio.value); } catch { /* private mode */ }
+displayRatio.addEventListener('change', (event) => {
+  if (event.target.name !== 'aspect-ratio') return;
+  setDisplayRatio(event.target.value);
+  try { localStorage.setItem('gcw-display-ratio', event.target.value); } catch { /* private mode */ }
 });
 
 // The page, not just the picture, goes fullscreen so the touch overlay,
