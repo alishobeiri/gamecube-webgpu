@@ -200,8 +200,7 @@ async function powerOn() {
   if (!chosen) { say('Choose a disc first'); flashShelf(); return; }
   busy = true;
   // full screen has to be asked for right inside the click
-  const stage = $('stage');
-  const fs = $('fsopt').checked && stage.requestFullscreen ? stage.requestFullscreen().catch(() => {}) : null;
+  const fs = $('fsopt').checked ? enterFullscreen() : null;
   intro.classList.add('on');
   chime();
   const c = await gc; c?.powerOn();
@@ -290,14 +289,54 @@ $('helpclose').addEventListener('click', closeHelp);
 help.addEventListener('click', (e) => { if (e.target === help) closeHelp(); });
 addEventListener('keydown', (e) => {
   if (!help.hidden && e.key === 'Escape') { e.preventDefault(); closeHelp(); return; }
+  if (e.key === 'Escape' && viewportMode) { e.preventDefault(); leaveFullscreen(); return; }
+  if (help.hidden && e.code === 'KeyV' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      !e.target?.closest?.('input, textarea, select, [contenteditable]') && document.body.classList.contains('playing')) {
+    e.preventDefault(); toggleFullscreen(); return;
+  }
   if (e.key === '?' && document.body.classList.contains('playing')) { help.hidden ? openHelp() : closeHelp(); return; }
   if (!help.hidden) { padCallouts.get(e.code)?.classList.add('on'); if (e.code === 'Enter') e.preventDefault(); }
 }, true);
 addEventListener('keyup', (e) => padCallouts.get(e.code)?.classList.remove('on'), true);
 addEventListener('blur', () => { for (const g of padCallouts.values()) g.classList.remove('on'); });
 $('more').addEventListener('click', () => document.body.classList.toggle('panel'));
-$('fsbtn').addEventListener('click', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
-$('stage').addEventListener('dblclick', () => { document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => {}); });
+// The page, not just the picture, goes fullscreen so the touch overlay,
+// toolbar and controls dialog stay in the same fullscreen subtree.
+const fullscreenTarget = document.documentElement;
+let viewportMode = false, fullscreenPending = false;
+const isNativeFullscreen = () => document.fullscreenElement === fullscreenTarget;
+function syncFullscreen() {
+  const active = viewportMode || isNativeFullscreen();
+  document.body.classList.toggle('immersive', active);
+  $('fsbtn').setAttribute('aria-pressed', String(active));
+  $('fsbtn').title = active ? 'Exit fullscreen (V)' : 'Fullscreen (V or double-click the picture)';
+}
+async function enterFullscreen() {
+  if (fullscreenPending || viewportMode || document.fullscreenElement) return;
+  fullscreenPending = true;
+  try {
+    if (document.fullscreenEnabled && fullscreenTarget.requestFullscreen) {
+      await fullscreenTarget.requestFullscreen();
+    } else {
+      viewportMode = true;
+    }
+  } catch { viewportMode = true; } // fill the page even when the browser keeps its chrome
+  finally { fullscreenPending = false; syncFullscreen(); }
+}
+async function leaveFullscreen() {
+  if (fullscreenPending) return;
+  fullscreenPending = true;
+  viewportMode = false;
+  try { if (isNativeFullscreen()) await document.exitFullscreen(); }
+  catch { /* fullscreenchange (or current state) remains authoritative */ }
+  finally { fullscreenPending = false; syncFullscreen(); }
+}
+function toggleFullscreen() {
+  return viewportMode || isNativeFullscreen() ? leaveFullscreen() : enterFullscreen();
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+$('fsbtn').addEventListener('click', toggleFullscreen);
+$('stage').addEventListener('dblclick', toggleFullscreen);
 
 // ---- small sounds, synthesized (nothing copied) ----
 let ac;
@@ -333,7 +372,7 @@ fillShelf();
     <div class="btns"><button data-b="Y" class="y">Y</button><button data-b="X" class="x">X</button><button data-b="A" class="a">A</button><button data-b="B" class="b">B</button></div>
     <button data-b="Start" class="start">Start</button>
     <div class="stick small" data-stick="C"><div class="knob"></div></div>`;
-  document.body.appendChild(tp);
+  $('stage').parentElement.appendChild(tp);
   const set = (n, v) => window.gcw?.setTouch(n, v);
   for (const b of tp.querySelectorAll('button[data-b]')) {
     const n = b.dataset.b;
