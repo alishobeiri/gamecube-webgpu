@@ -10,7 +10,8 @@ let busy = false;
 // ---- the 3D console ----
 import { createConsole } from './console3d.js';
 import { coverFor } from './covers.js';
-const gc = createConsole($('scene'), { onPower: () => powerOn(), onConsole: () => explain(), tag: $('powertag') }).catch((e) => { console.error(e); return null; });
+import { unlockAudio } from '../audio/audio.js';
+const gc = createConsole($('scene'), { onPower: powerOn, onConsole: () => explain(), tag: $('powertag') }).catch((e) => { console.error(e); return null; });
 
 // ---- remembered discs (file handles kept in IndexedDB; Chrome and Edge only) ----
 const db = new Promise((res) => {
@@ -48,7 +49,7 @@ function makeItem(it, i) {
   b.innerHTML = '<span class="disc"><img alt="" draggable="false"></span><span class="sleeve"><img alt="" draggable="false"></span>';
   const art = coverFor(it.cover, it.name, pretty(it.name));
   for (const im of b.querySelectorAll('img')) im.src = art;
-  b.addEventListener('click', () => { if (!dragged) activate(i); });
+  b.addEventListener('click', (e) => { if (!dragged) activate(i, e); });
   if (it.handle) {
     const x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Forget this disc';
     x.addEventListener('click', async (e) => { e.stopPropagation(); await forget(it.name); fillShelf(); });
@@ -98,17 +99,17 @@ function go(i) {
   active = i; layout(); click(1400);
 }
 // a side sleeve comes to the middle; the middle one goes into the console (or, once in, powers on)
-function activate(i) {
+function activate(i, event) {
   if (i !== active) return go(i);
   const it = items[i];
-  if (chosen?.name === it.name && intro.classList.contains('loaded')) return powerOn();
+  if (chosen?.name === it.name && intro.classList.contains('loaded')) return powerOn(event);
   if (it.handle) pickHandle(it.handle); else insert(it);
 }
 $('addgame').addEventListener('click', openFile);
 addEventListener('keydown', (e) => {
   if (intro.hidden || !$('help').hidden || e.target.closest?.('input, select, textarea')) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(active + (e.key === 'ArrowLeft' ? -1 : 1)); els[active]?.focus({ preventScroll: true }); }
-  else if (e.key === 'Enter' && !e.target.closest?.('button, a, label')) { e.preventDefault(); activate(active); }
+  else if (e.key === 'Enter' && !e.target.closest?.('button, a, label')) { e.preventDefault(); activate(active, e); }
 });
 // trackpad / wheel: one sleeve per notch, horizontal or vertical
 let wheelAcc = 0, wheelAt = 0;
@@ -161,8 +162,8 @@ intro.addEventListener('drop', async (e) => {
 });
 
 // once a disc is in, the status line is a power button too
-hint.addEventListener('click', () => { if (chosen && intro.classList.contains('loaded')) powerOn(); });
-$('powertag').addEventListener('click', () => powerOn());
+hint.addEventListener('click', (e) => { if (chosen && intro.classList.contains('loaded')) powerOn(e); });
+$('powertag').addEventListener('click', powerOn);
 // A visitor who clicks the lid or the tray expects it to open: say what to do instead.
 function explain() {
   if (busy) return;
@@ -195,11 +196,19 @@ async function insert(d) {
 
 // ---- power on ----
 let powerQueued = false;   // power pressed while the disc was still going in: start once it is in
-async function powerOn() {
-  if (busy) { if (chosen && !intro.classList.contains('on')) { powerQueued = true; say('Starting…'); } return; }
+async function powerOn(event) {
+  if (busy) {
+    if (chosen && !intro.classList.contains('on')) {
+      unlockAudio(event); // boot waits for disc animation, user activation does not
+      powerQueued = true;
+      say('Starting…');
+    }
+    return;
+  }
   if (!chosen) { say('Choose a disc first'); flashShelf(); return; }
   busy = true;
-  // full screen has to be asked for right inside the click
+  // Unlock audio before fullscreen can consume activation; don't await either.
+  unlockAudio(event);
   const fs = $('fsopt').checked ? enterFullscreen() : null;
   intro.classList.add('on');
   chime();
@@ -375,7 +384,7 @@ function syncFullscreen() {
   const gameOnly = active && gameOnlyMode;
   document.body.classList.toggle('immersive', active);
   document.body.classList.toggle('game-only', gameOnly);
-  $('fullscreen-actions').hidden = !active;
+  $('fullscreen-actions').hidden = !active || gameOnly;
   syncFullscreenTouch();
   if (active && (!wasActive || (gameOnly && !wasGameOnly))) {
     if (settings.open) settings.close();
