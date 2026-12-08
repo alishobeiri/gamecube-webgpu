@@ -472,10 +472,16 @@ async function loadState() {
 $('save').addEventListener('click', saveState);
 $('loadst').addEventListener('click', loadState);
 $('slot').addEventListener('change', refreshSlots);
-addEventListener('keydown', (e) => {  // F5 save, F7 load (F5 would otherwise reload the page)
-  if ($('settings-panel').open) return;
-  if (e.code === 'F5' && !$('save').disabled) { e.preventDefault(); saveState(); }
-  else if (e.code === 'F7' && !$('loadst').disabled) { e.preventDefault(); loadState(); }
+addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  const saving = e.code === 'F5';
+  if (!saving && e.code !== 'F7') return;
+  const inSettings = $('settings-panel').open;
+  if (!inSettings && !current) return;
+  // A blocked quick save must not fall through to the browser's page reload.
+  e.preventDefault();
+  const button = $(saving ? 'save' : 'loadst');
+  if (!inSettings && !button.disabled && !e.repeat) (saving ? saveState : loadState)();
 });
 
 const STATE = { 0: 'stopped', 1: 'paused', 2: 'running', 3: 'stopping', 4: 'starting', 100: 'no game' };
