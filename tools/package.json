@@ -1,5 +1,5 @@
 {
   "private": true,
-  "scripts": { "test": "node --test memory-card.test.mjs" },
+  "scripts": { "test": "node --test *.test.mjs" },
   "devDependencies": { "fake-indexeddb": "6.2.9" }
 }

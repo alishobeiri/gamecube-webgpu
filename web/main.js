@@ -2,6 +2,7 @@
 // gc-webgpu page: starts one emulator instance (or two, for the comparison view), shows the picture,
 // feeds the controller, and reports speed.
 import * as S from './shared.js';
+import { emulatorMemoryBudget } from './memory-budget.js';
 import { attachAudio } from '../audio/audio.js';
 import { initGPU, GpuRenderer } from './gpu.js';
 import './analytics.js';
@@ -144,9 +145,14 @@ class Instance {
     const tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = label;
     view.append(this.canvas, tag); $('views').appendChild(view); this.view = view;
     const wurl = new URL('./host-worker.js', import.meta.url);
-    wurl.searchParams.set('mem', String(memoryMiB()));
+    const budget = emulatorMemoryBudget({
+      coarse: matchMedia('(pointer:coarse)').matches,
+      userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints,
+      override: params.has('mem') ? +params.get('mem') : undefined,
+    });
+    wurl.searchParams.set('mem', String(budget.initialMiB));
     wurl.searchParams.set('cardWriter', instances.length ? '0' : '1');
-    if (matchMedia('(pointer:coarse)').matches) wurl.searchParams.set('grow', '0');   // fixed size on phones
+    if (budget.fixed) wurl.searchParams.set('grow', '0');
     this.worker = new Worker(wurl, { type: 'module' });
     this.readyPromise = new Promise((res) => { this._res = res; });
     this.worker.onmessage = (e) => this.onMessage(e.data);
@@ -249,10 +255,6 @@ function defaultJitOff() { return isIOS() ? 2 : 0; }
 
 // Emulator memory: 640 MiB on computers, 384 MiB (fixed) on phones and tablets (whose browsers kill tabs that
 // take too much); ?mem=N overrides.
-function memoryMiB() {
-  if (params.has('mem')) return +params.get('mem');
-  return matchMedia('(pointer:coarse)').matches ? 384 : 640;
-}
 
 // ------------------------------------------------------------------ comparison view
 // Both instances run in lockstep: each shows frame N and waits. When both pictures are here they are
