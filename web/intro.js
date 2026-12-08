@@ -330,6 +330,7 @@ function setDisplayRatio(value) {
   const ratio = value === '16:9' ? '16:9' : '4:3';
   document.body.dataset.displayRatio = ratio;
   for (const choice of ratioChoices) choice.checked = choice.value === ratio;
+  $('display-ratio-hint').hidden = ratio !== '16:9';
 }
 try { setDisplayRatio(localStorage.getItem('gcw-display-ratio')); } catch { setDisplayRatio('4:3'); }
 displayRatio.addEventListener('change', (event) => {
