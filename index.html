@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>GameCube in the browser (Dolphin + WebGPU)</title>
 <style>
-  :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#2c3040; --text:#e6e8ee; --dim:#9aa1b2; --acc:#7c6cf0; --on:#f0c040; }
+  :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#2c3040; --text:#e6e8ee; --dim:#9aa1b2; --acc:#7c6cf0; --on:#f0c040; --display-ratio:calc(4 / 3); }
+  body[data-display-ratio="16:9"] { --display-ratio:calc(16 / 9); }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
   header { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--panel); }
@@ -16,10 +17,10 @@
   #stats { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--dim); white-space:nowrap; }
   #stats b { color:var(--text); font-weight:600; }
   main { display:flex; flex-wrap:wrap; gap:14px; padding:12px; align-items:flex-start; }
-  #stage { position:relative; flex:1 1 640px; min-width:320px; max-width:calc((100vh - 150px) * 4 / 3); }
+  #stage { position:relative; flex:1 1 640px; min-width:320px; max-width:calc((100vh - 150px) * var(--display-ratio)); }
   #views { display:flex; gap:6px; }
   #views .view { flex:1; position:relative; min-width:0; }
-  #views canvas { display:block; width:100%; aspect-ratio:4/3; background:#000; border-radius:6px; image-rendering:auto; }
+  #views canvas { display:block; width:100%; aspect-ratio:var(--display-ratio); background:#000; border-radius:6px; image-rendering:auto; }
   .tag { position:absolute; left:8px; top:8px; background:#000a; padding:2px 8px; border-radius:4px; font-size:12px; color:#fff; pointer-events:none; }
   #drop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--dim); pointer-events:none; padding:20px; }
   body.drag #stage { outline:2px dashed var(--acc); outline-offset:4px; }
@@ -47,7 +48,7 @@
   /* the game view is exactly one screen: toolbar on top, the picture as large as fits below it */
   body.playing { display:flex; flex-direction:column; height:100dvh; overflow:hidden; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   body.playing main { flex:1 1 auto; min-height:0; container-type:size; position:relative; display:flex; justify-content:center; padding:12px 12px 12px; }
-  body.playing #stage { max-width:none; margin:0; flex:none; width:min(100cqw, calc(100cqh * 4 / 3)); padding:0; }
+  body.playing #stage { max-width:none; margin:0; flex:none; width:min(100cqw, calc(100cqh * var(--display-ratio))); padding:0; }
   body.playing #views canvas { border-radius:10px; box-shadow: 0 0 0 1px #ffffff14, 0 30px 90px #000a, 0 0 120px #6a5ad855; }
   body.playing .tag, body.playing #drop { display:none; }
   #more { display:none; }
@@ -257,6 +258,15 @@
     <div id="drop">Drop a GameCube homebrew file here (.dol, .elf) or a disc image (.iso, .gcm, .rvz),<br>or press “Built-in test scene”. Files are read in this tab and never uploaded.</div>
   </div>
   <aside>
+    <div class="card">
+      <h2>Display</h2>
+      <label for="display-ratio">Aspect ratio</label>
+      <select id="display-ratio" aria-describedby="display-ratio-hint">
+        <option value="4:3">4:3 (standard)</option>
+        <option value="16:9">16:9 (stretch)</option>
+      </select>
+      <p id="display-ratio-hint" style="color:var(--dim);font-size:12px;margin:8px 0 0">Use 16:9 with a game's own widescreen setting if it has one. Otherwise, it stretches the picture without showing more of the game.</p>
+    </div>
     <div class="card">
       <h2>Controller (port 1)</h2>
       <div id="pad"></div>

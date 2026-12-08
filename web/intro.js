@@ -300,6 +300,23 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => padCallouts.get(e.code)?.classList.remove('on'), true);
 addEventListener('blur', () => { for (const g of padCallouts.values()) g.classList.remove('on'); });
 $('more').addEventListener('click', () => document.body.classList.toggle('panel'));
+
+// Presentation only: don't restart the emulator or alter its internal resolution.
+const displayRatio = $('display-ratio');
+// Leave arrow keys and Enter to the native select while it has focus.
+for (const type of ['keydown', 'keyup'])
+  displayRatio.addEventListener(type, (event) => event.stopPropagation());
+function setDisplayRatio(value) {
+  const ratio = value === '16:9' ? '16:9' : '4:3';
+  document.body.dataset.displayRatio = ratio;
+  displayRatio.value = ratio;
+}
+try { setDisplayRatio(localStorage.getItem('gcw-display-ratio')); } catch { setDisplayRatio('4:3'); }
+displayRatio.addEventListener('change', () => {
+  setDisplayRatio(displayRatio.value);
+  try { localStorage.setItem('gcw-display-ratio', displayRatio.value); } catch { /* private mode */ }
+});
+
 // The page, not just the picture, goes fullscreen so the touch overlay,
 // toolbar and controls dialog stay in the same fullscreen subtree.
 const fullscreenTarget = document.documentElement;

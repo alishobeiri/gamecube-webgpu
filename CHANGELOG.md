@@ -1,5 +1,9 @@
 # Changelog
 
+## Display ratio
+
+- Choose standard 4:3 or stretched 16:9 in More → Display without restarting the game.
+
 ## Disk-backed toolbar save states
 
 - New GameCube snapshots use small compressed blocks in browser-local file storage instead of creating a complete state in WebAssembly memory.
