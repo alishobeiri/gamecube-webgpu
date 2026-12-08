@@ -1,5 +1,9 @@
 # Changelog
 
+## iPad save states
+
+- Give iPadOS a larger fixed emulator heap so toolbar Save State has room to create a snapshot. Phone and desktop memory settings are unchanged.
+
 ## Fullscreen and build identification
 
 - Fullscreen keeps the toolbar and touch controller available. Toggle with **V** or the fullscreen button.
