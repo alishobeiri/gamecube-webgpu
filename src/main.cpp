@@ -48,6 +48,7 @@
 #include "shared.h"
 
 extern "C" void gcw_notify(const char* kind, const char* text);
+namespace State { void RunWebStateOperation(Core::System& system, bool load); }
 
 namespace gcw
 {
@@ -306,6 +307,8 @@ void HandleCommand(const std::string& cmd)
     Boot(cmd.substr(5));
   else if (cmd == "stop")
     StopCore();
+  else if (cmd == "web-save-state" || cmd == "web-load-state")
+    State::RunWebStateOperation(Core::System::GetInstance(), cmd == "web-load-state");
   else if (cmd.rfind("savestate ", 0) == 0)  // testing: save / load the whole emulator state to a file
     State::SaveAs(Core::System::GetInstance(), cmd.substr(10));
   else if (cmd.rfind("loadstate ", 0) == 0)
