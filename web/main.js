@@ -4,7 +4,7 @@
 import * as S from './shared.js';
 import { isStateFile, makeStateFile, STREAM_SLOT_VERSION } from './state-files.js';
 import { emulatorMemoryBudget } from './memory-budget.js';
-import { attachAudio } from '../audio/audio.js';
+import { attachAudio, detachAudio } from '../audio/audio.js';
 import { initGPU, GpuRenderer } from './gpu.js';
 import './analytics.js';
 const track = (e, p) => window.gcwTrack?.(e, { game: window.gcwGameLabel || 'own game', ...p });
@@ -268,7 +268,7 @@ class Instance {
       compareStep();
     };
   }
-  destroy() { if (this.gpu) this.gpu.destroy(); this.worker.terminate(); this.view.remove(); }
+  destroy() { if (this.heap) detachAudio(this.heap); if (this.gpu) this.gpu.destroy(); this.worker.terminate(); this.view.remove(); }
 }
 
 // iPhone and iPad browsers (all of them run Safari's engine) crash on the translator's block chaining

@@ -127,7 +127,7 @@ export async function createConsole(host, { onPower, onConsole, tag }) {
     if (!held) return;
     held = false; controls.enabled = true;
     pressed = true; setTimeout(() => { pressed = false; }, 400);   // the click that follows is this press
-    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 40) onPower();
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 40) onPower(e);
   });
   renderer.domElement.addEventListener('pointermove', (e) => { renderer.domElement.style.cursor = hit(e) ? 'pointer' : ''; });
   renderer.domElement.addEventListener('click', (e) => {

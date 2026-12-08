@@ -6,6 +6,7 @@ class GcAudio extends AudioWorkletProcessor {
     super();
     this.ring = null;
     this.port.onmessage = (e) => {
+      if (!e.data) { this.ring = this.u32 = this.data = null; return; }
       const { buffer, ring } = e.data;
       const u32 = new Uint32Array(buffer, ring, 8);
       this.data = new Int16Array(buffer, u32[0], u32[1] * 2);
