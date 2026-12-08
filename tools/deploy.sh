@@ -6,7 +6,17 @@ set -e
 cd "$(dirname "$0")/.."
 D=_deploy
 [ -f "$D/vercel.json" ] || { echo "no $D/vercel.json: link the Vercel project first" >&2; exit 1; }
-cp index.html LICENSE "$D/"
+# Stamp only a clean set of published sources, not a mix of uncommitted files and a Git SHA.
+status=$(git status --porcelain --untracked-files=all -- index.html LICENSE audio/audio.js audio/audio-worklet.js web testrom games)
+[ -z "$status" ] || {
+  echo "Commit changes to the published files before deploying" >&2; exit 1;
+}
+commit=$(git rev-parse --verify HEAD)
+short=$(git rev-parse --short=10 HEAD)
+sed -e "s|id=\"build-id\" href=\"https://github.com/alishobeiri/gamecube-webgpu\" title=\"Source for this build\">Local build|id=\"build-id\" href=\"https://github.com/alishobeiri/gamecube-webgpu/commit/$commit\" title=\"Source for this build\">Build $short|" \
+    -e "s|/blob/main/CHANGELOG.md|/blob/$commit/CHANGELOG.md|" index.html > "$D/index.html"
+grep -Fq "/commit/$commit" "$D/index.html"
+cp LICENSE "$D/"
 mkdir -p "$D/audio" && cp audio/audio.js audio/audio-worklet.js "$D/audio/"
 rsync -a --delete --exclude 'models/gamecube/preview.html' web/ "$D/web/"
 rsync -a --delete testrom/ "$D/testrom/"

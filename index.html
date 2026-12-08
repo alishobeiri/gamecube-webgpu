@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>GameCube in the browser (Dolphin + WebGPU)</title>
 <style>
   :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#2c3040; --text:#e6e8ee; --dim:#9aa1b2; --acc:#7c6cf0; --on:#f0c040; }
@@ -45,8 +45,8 @@
   body.playing aside { display:none; }
   body.playing.panel aside { display:flex; position:fixed; z-index:4; right:12px; top:70px; bottom:12px; overflow:auto; width:330px; }
   /* the game view is exactly one screen: toolbar on top, the picture as large as fits below it */
-  body.playing { display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
-  body.playing main { flex:1 1 auto; min-height:0; container-type:size; display:flex; justify-content:center; padding:12px 12px 12px; }
+  body.playing { display:flex; flex-direction:column; height:100dvh; overflow:hidden; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  body.playing main { flex:1 1 auto; min-height:0; container-type:size; position:relative; display:flex; justify-content:center; padding:12px 12px 12px; }
   body.playing #stage { max-width:none; margin:0; flex:none; width:min(100cqw, calc(100cqh * 4 / 3)); padding:0; }
   body.playing #views canvas { border-radius:10px; box-shadow: 0 0 0 1px #ffffff14, 0 30px 90px #000a, 0 0 120px #6a5ad855; }
   body.playing .tag, body.playing #drop { display:none; }
@@ -90,7 +90,7 @@
   /* ---- touch controller (phones and tablets, in the play view) ---- */
   #touchpad { display:none; }
   @media (pointer:coarse) {
-    body.playing:not(.haspad) #touchpad { display:block; position:fixed; z-index:6; left:0; right:0; bottom:0; height:min(42vh, 300px); pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none; }
+    body.playing:not(.haspad) #touchpad { display:block; position:absolute; z-index:6; left:0; right:0; bottom:0; height:min(42vh, 300px); pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none; }
     body.playing:not(.haspad) main { padding:8px 0 calc(min(42vh, 300px) + 16px); }   /* the picture sits above the touch controller */
     body.playing header { margin:6px 6px 0; width:auto; max-width:none; flex-wrap:wrap; justify-content:center; gap:6px; padding:6px 8px; }
     body.playing header button, body.playing header select { padding:5px 8px; font-size:12px; white-space:nowrap; }
@@ -119,16 +119,16 @@
   #touchpad .tl button, #touchpad .tr button { width:84px; height:40px; border-radius:12px; }
   #touchpad .tl .z { width:52px; background:#7b5cffaa; }
   @media (pointer:coarse) and (orientation:landscape) {
-    body.playing:not(.haspad) #touchpad { top:0; height:auto; }
+    body.playing:not(.haspad) #touchpad { top:0; height:auto; } /* anchored below the toolbar, not the screen edge */
     body.playing:not(.haspad) main { padding:8px 210px; }   /* controls on both sides of the picture */
   }
   #notice { position:absolute; left:50%; top:16px; translate:-50% 0; z-index:3; max-width:min(90%, 520px); padding:10px 14px; border-radius:12px; background:#14122ce8; border:1px solid #ffb02080; color:#ffe3a8; font-size:13px; text-align:center; transition: opacity .6s; }
   #notice.gone { opacity:0; pointer-events:none; }
   /* ---- full screen play ---- */
-  #stage:fullscreen { max-width:none; width:100vw; height:100vh; background:#000; display:flex; align-items:center; justify-content:center; }
-  #stage:fullscreen #views { width:min(100vw, calc(100vh * 4 / 3)); }
-  #stage:fullscreen canvas { border-radius:0; }
-  #stage:fullscreen .tag { display:none; }
+  body.playing.immersive { background:#000; }
+  body.playing.immersive main { align-items:center; }
+  body.playing.immersive #views canvas { border-radius:0; box-shadow:none; }
+  #fsbtn[aria-pressed="true"] { border-color:var(--acc); }
 
   /* ---- intro: a console made of CSS 3D faces ---- */
   #intro { position:fixed; inset:0; z-index:10; display:grid; grid-template-rows:minmax(300px, 1fr) auto; overflow-x:hidden; overflow-y:auto;
@@ -210,6 +210,7 @@
   #foot { position:relative; display:flex; gap:6px 18px; justify-content:center; flex-wrap:wrap; margin:14px 0 0; font-size:12px; color:#7d7799; }
   #foot > * { all:unset; cursor:pointer; display:inline-flex; gap:6px; align-items:center; }
   #foot > *:hover, #foot summary:hover { color:#d6d0ff; }
+  #foot a { text-decoration:underline; text-underline-offset:2px; }
   #foot input { accent-color:var(--acc); margin:0; }
   #foot summary { list-style:none; } #foot summary::-webkit-details-marker { display:none; }
   #credits p { position:absolute; left:50%; bottom:calc(100% + 10px); translate:-50% 0; width:min(92vw, 440px); margin:0; padding:12px 14px; border-radius:12px; text-align:left; line-height:1.5;
@@ -230,7 +231,7 @@
   <span class="opt" style="display:flex;gap:6px;align-items:center"><select id="slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><button id="save" disabled title="Save state (F5)">Save<span class="lg"> state</span></button><button id="loadst" disabled title="Load state (F7)">Load<span class="lg"> state</span></button></span>
   <button id="helpbtn" title="Show the controls (?)">🎮<span class="lg"> Controls</span></button>
   <button id="more" title="Controller keys, status and settings">⚙<span class="lg"> More</span></button>
-  <button id="fsbtn" title="Full screen (or double-click the picture)">⛶</button>
+  <button id="fsbtn" type="button" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen (V or double-click the picture)">⛶</button>
   <div id="stats">no game</div>
 </header>
 <main>
@@ -259,7 +260,7 @@
     </svg>
     <p id="gametips" class="gametips" hidden></p>
     <p class="live">Press any key to see which button it is.</p>
-    <div class="emu"><span><kbd>Shift</kbd> + arrows: half tilt (walk, tilts)</span><span><kbd>F5</kbd> save state</span><span><kbd>F7</kbd> load state</span><span>Double-click: full screen</span><span><kbd>?</kbd> this menu</span></div>
+    <div class="emu"><span><kbd>Shift</kbd> + arrows: half tilt (walk, tilts)</span><span><kbd>F5</kbd> save state</span><span><kbd>F7</kbd> load state</span><span><kbd>V</kbd> fullscreen (or double-click)</span><span><kbd>?</kbd> this menu</span></div>
     <p class="pad">🎮 <b>Game controller?</b> Plug it in and press any button; it plays as player 1.</p>
     <p class="foot"><label><input id="helpauto" type="checkbox" checked> Show this when a game starts</label><button id="helpclose">Let's play</button></p>
   </div>
@@ -277,6 +278,8 @@
     <button id="hint" type="button">Tap the disc to put it in</button>
     <div id="foot">
       <label><input id="fsopt" type="checkbox"> Full screen</label>
+      <a id="build-id" href="https://github.com/alishobeiri/gamecube-webgpu" title="Source for this build">Local build</a>
+      <a href="https://github.com/alishobeiri/gamecube-webgpu/blob/main/CHANGELOG.md">Changelog</a>
       <details id="credits"><summary>Credits</summary><p>Free games, each with its licence and source: <a href="games/blockamok/SOURCE.txt">Blockamok Remix</a> (MIT, Mode8fx / Carl Riis) · <a href="games/crafti/SOURCE.txt">Crafti</a> (GPL, Fabian Vogt; textures PureBDcraft, CC BY 3.0) · <a href="games/methane/SOURCE.txt">Super Methane Brothers</a> (GPL, Mark Page / Apache Software, port by Infact).</p></details>
     </div>
   </div>

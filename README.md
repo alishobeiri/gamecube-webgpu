@@ -18,7 +18,7 @@ The file picker accepts GameCube disc images (`.iso`, `.gcm`, `.rvz`, `.gcz`, `.
 
 ## Controls
 
-Connect a controller and press a button, use the touch controls, or play with the keyboard. Press `?` during play to see the controller layout.
+Connect a controller and press a button, use the touch controls, or play with the keyboard. Press `?` during play to see the controller layout. Press `V` or use the ⛶ button to toggle fullscreen. Touch controls and the toolbar remain available. If the browser does not allow native fullscreen, the game fills the available page and the browser's controls may remain visible.
 
 | GameCube input | Keyboard |
 | --- | --- |
@@ -51,6 +51,10 @@ python3 tools/serve.py
 ```
 
 Open [localhost:8772](http://localhost:8772/). The included server sets the cross-origin isolation headers required by WebAssembly threads.
+
+## Website builds
+
+Merging a change on GitHub does not publish it automatically. The site is deployed separately using `tools/deploy.sh`; the **Build** link on the console screen identifies the deployed source commit. See the [changelog](CHANGELOG.md) for notable changes. Local checkouts show **Local build**.
 
 ## How it works
 
