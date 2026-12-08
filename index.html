@@ -24,58 +24,72 @@
   .tag { position:absolute; left:8px; top:8px; background:#000a; padding:2px 8px; border-radius:4px; font-size:12px; color:#fff; pointer-events:none; }
   #drop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--dim); pointer-events:none; padding:20px; }
   body.drag #stage { outline:2px dashed var(--acc); outline-offset:4px; }
+  /* Shared chrome for the in-game dock and Settings. */
+  body.playing {
+    --dock-surface:#171a21; --dock-recess:#11141a; --dock-hover:#252a34;
+    --dock-border:#343946; --dock-rule:#2a2f39;
+    --dock-fg:#f0f2f6; --dock-muted:#b0b8c8; --dock-focus:#b7a9ff;
+    --dock-accent:#28243d; --dock-accent-line:#665889; --dock-accent-fg:#e5ddff;
+    --dock-radius:12px; --dock-inner:8px; --dock-gap:4px;
+  }
+  .ui-icon { display:block; width:18px; height:18px; flex:none; }
+  body.playing header :focus-visible, #settings-panel :focus-visible {
+    outline:2px solid var(--dock-focus); outline-offset:-2px;
+  }
   /* Settings: common play options first, troubleshooting on demand. */
   #settings-panel {
     width:min(410px, calc(100vw - 32px)); max-width:none;
     max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     margin:auto; padding:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
-    border:1px solid #ffffff24; border-radius:18px; background:#1a1925; color:var(--text);
-    box-shadow:0 24px 80px #0009;
+    border:1px solid var(--dock-border); border-radius:var(--dock-radius);
+    background:var(--dock-surface); color:var(--dock-fg); box-shadow:0 24px 72px #0009;
   }
-  #settings-panel::backdrop { background:#080711a6; }
+  #settings-panel::backdrop { background:#090b10ad; }
   body:has(#settings-panel[open]) { touch-action:pan-y; }
-  .settings-shell { padding:18px; }
-  .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+  .settings-shell { padding:16px; }
+  .settings-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
   .settings-heading h2 { font-size:20px; line-height:1.1; letter-spacing:-.025em; margin:0; font-weight:650; }
-  .settings-close { display:grid; place-items:center; width:40px; height:40px; padding:0; border-radius:50%; color:#d9d5eb; background:#ffffff09; border-color:#ffffff18; }
-  .settings-close svg { display:block; width:18px; height:18px; }
-  .settings-section { border:1px solid #ffffff14; border-radius:13px; padding:11px 13px; background:#ffffff06; }
-  .ratio-row { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .settings-close { display:grid; place-items:center; width:40px; height:40px; padding:0;
+    border:1px solid transparent; border-radius:var(--dock-inner); color:var(--dock-muted); background:transparent; }
+  .settings-close:hover { color:var(--dock-fg); background:var(--dock-hover); border-color:var(--dock-border); }
+  .settings-section { border:1px solid var(--dock-rule); border-radius:var(--dock-inner); padding:8px 10px; background:var(--dock-recess); }
+  .ratio-row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   .ratio-row > span { font-weight:600; }
   .ratio-options { display:inline-grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:2px;
-    flex:none; background:#111019; border:1px solid #ffffff14; border-radius:9px; padding:3px; }
+    flex:none; border:1px solid var(--dock-rule); border-radius:var(--dock-inner); padding:2px; }
   .ratio-choice { position:relative; cursor:pointer; }
   .ratio-choice input { position:absolute; width:1px; height:1px; clip-path:inset(50%); margin:0; overflow:hidden; }
-  .ratio-label { display:grid; place-items:center; min-height:37px; min-width:53px; padding:0 8px;
-    border:1px solid transparent; border-radius:6px; color:#bcb5cc; font-weight:600; }
-  .ratio-choice:hover .ratio-label { color:#fff; }
-  .ratio-choice input:checked + .ratio-label { color:#f5f0ff; background:#39314d; border-color:#ffffff14; }
-  .ratio-choice input:focus-visible + .ratio-label { outline:2px solid #c7baff; outline-offset:1px; }
-  #display-ratio-hint:not([hidden]) { margin:5px 0 0; color:#b0a9c4; font-size:12px; }
-  .settings-actions { display:grid; gap:5px; margin:10px 0; }
+  .ratio-label { display:grid; place-items:center; min-height:36px; min-width:48px; padding:0 6px;
+    border:1px solid transparent; border-radius:calc(var(--dock-inner) - 2px); color:var(--dock-muted); font-weight:600; }
+  .ratio-choice:hover .ratio-label { color:var(--dock-fg); }
+  .ratio-choice input:checked + .ratio-label { color:var(--dock-accent-fg); background:var(--dock-accent); border-color:var(--dock-accent-line); }
+  .ratio-choice input:focus-visible + .ratio-label { outline:2px solid var(--dock-focus); outline-offset:1px; }
+  #display-ratio-hint:not([hidden]) { margin:4px 0 0; color:var(--dock-muted); font-size:12px; }
+  .settings-actions { display:grid; gap:0; margin:8px 0; }
   .settings-action { display:flex; justify-content:space-between; align-items:center; text-align:left; gap:8px; min-height:42px;
-    padding:8px 12px; border-color:transparent; border-radius:9px; background:transparent; font-weight:560; }
-  .settings-action:hover { background:#ffffff0b; border-color:#ffffff1c; }
-  .settings-action span { color:#a9a0bf; font-size:16px; }
-  .settings-details { border-top:1px solid #ffffff13; }
+    padding:8px 10px; border-color:transparent; border-radius:var(--dock-inner); background:transparent; font-weight:560; }
+  .settings-action:hover { background:var(--dock-hover); border-color:var(--dock-rule); }
+  .settings-action .ui-icon, .settings-disclosure .ui-icon { color:var(--dock-muted); }
+  .settings-details { border-top:1px solid var(--dock-rule); }
   .settings-details summary { display:flex; align-items:center; justify-content:space-between; min-height:42px; cursor:pointer;
-    padding:8px 12px; list-style:none; color:#c0b9d0; font-size:13px; }
+    padding:8px 10px; list-style:none; color:var(--dock-fg); font-size:13px; }
   .settings-details summary::-webkit-details-marker { display:none; }
-  .settings-details summary:hover { background:#ffffff06; }
-  .settings-disclosure { display:flex; gap:6px; align-items:center; color:#a9a0bf; font-size:12px; }
-  .settings-disclosure svg { display:block; width:15px; height:15px; }
+  .settings-details summary:hover { background:var(--dock-hover); }
+  .settings-disclosure { display:flex; gap:6px; align-items:center; color:var(--dock-muted); font-size:12px; }
+  .settings-disclosure .ui-icon { width:15px; height:15px; }
   .settings-disclosure .when-open, .settings-details[open] .settings-disclosure .when-closed { display:none; }
   .settings-details[open] .settings-disclosure .when-open { display:inline; }
   .settings-details[open] .settings-disclosure svg { transform:rotate(180deg); }
-  .settings-detail-content { padding:2px 12px 13px; }
+  .settings-detail-content { padding:2px 10px 12px; }
   .settings-detail-content #diagbtn { margin:8px 0; }
+  .settings-detail-content button:not(.on) { background:var(--dock-recess); border-color:var(--dock-border); color:var(--dock-fg); }
+  .settings-detail-content button:not(.on):hover { background:var(--dock-hover); }
   .settings-detail-content #gpuinfo, .settings-detail-content #jitinfo,
-  .settings-detail-content #padinfo, .settings-detail-content #diff { font-size:12px; margin:5px 0; color:#b0a9c4; overflow-wrap:anywhere; }
-  #settings-panel #log { background:#110f1b; padding:8px; border-radius:8px; max-height:120px; touch-action:pan-y; }
-  #settings-panel :focus-visible { outline:2px solid #a99aff; outline-offset:2px; }
+  .settings-detail-content #padinfo, .settings-detail-content #diff { font-size:12px; margin:5px 0; color:var(--dock-muted); overflow-wrap:anywhere; }
+  #settings-panel #log { background:var(--dock-recess); padding:8px; border-radius:var(--dock-inner); max-height:120px; touch-action:pan-y; }
   @media (max-width:560px) and (pointer:coarse) {
     #settings-panel { width:calc(100vw - 16px); margin:auto auto max(env(safe-area-inset-bottom), 8px); }
-    .settings-shell { padding:14px; }
+    .settings-shell { padding:12px; }
   }
   #pad { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; }
   #pad button { padding:8px 0; display:flex; flex-direction:column; align-items:center; gap:1px; user-select:none; touch-action:none; }
@@ -88,22 +102,65 @@
   #info b { color:var(--text); }
   /* ---- play view: same backdrop as the console intro, controls float on top and fade away ---- */
   body.playing { min-height:100vh; background: radial-gradient(1200px 700px at 50% 38%, #2a2560 0%, #14122c 55%, #07070f 100%); background-attachment:fixed; }
-  body.playing header { position:relative; z-index:5; flex:none; margin:10px auto 0; width:max-content; max-width:calc(100vw - 24px);
-    border:1px solid #ffffff1f; border-radius:14px; background:#14122ccc; backdrop-filter:blur(12px); flex-wrap:wrap; justify-content:center; transition: opacity .4s, translate .4s; }
+  body.playing header { position:relative; z-index:5; flex:none; margin:8px auto 0;
+    width:max-content; max-width:calc(100% - 12px); min-width:0; padding:4px;
+    border:1px solid var(--dock-border); border-radius:var(--dock-radius); background:var(--dock-surface);
+    gap:var(--dock-gap); flex-wrap:nowrap; box-shadow:0 5px 16px #0005; }
   body.playing header h1, body.playing header label.file, body.playing header label.opt { display:none; }
-  body.playing #stats { margin-left:6px; }
+  .dock-saves, .dock-actions { display:flex; align-items:center; gap:2px; min-width:0; }
+  body.playing .dock-saves { background:var(--dock-recess); border:1px solid var(--dock-rule);
+    padding:2px; border-radius:var(--dock-inner); }
+  body.playing .dock-actions { border-left:1px solid var(--dock-rule); padding-left:var(--dock-gap); }
+  body.playing header button, body.playing header select {
+    min-height:40px; padding:0 8px; border:1px solid transparent; border-radius:var(--dock-inner);
+    background:transparent; color:var(--dock-fg); font-size:13px; font-weight:580; white-space:nowrap;
+  }
+  body.playing header button:hover:not(:disabled), body.playing header select:hover { background:var(--dock-hover); }
+  body.playing header button:disabled { opacity:.52; cursor:default; }
+  body.playing header #eject { display:flex; align-items:center; justify-content:center; gap:4px;
+    background:transparent; color:var(--dock-fg); border-color:transparent; }
+  body.playing header #eject:hover:not(:disabled) { background:var(--dock-hover); }
+  body.playing header #eject .ui-icon { width:16px; height:16px; color:var(--dock-muted); }
+  body.playing .dock-saves button, body.playing .dock-saves select { min-height:36px; }
+  body.playing .dock-actions button { display:grid; place-items:center; width:40px; padding:0; }
+  body.playing header #more[aria-expanded="true"], body.playing header #fsbtn[aria-pressed="true"] {
+    color:var(--dock-accent-fg); border-color:var(--dock-accent-line); background:var(--dock-accent);
+  }
+  .dock-slot { display:inline-flex; align-items:center; position:relative; min-width:0; }
+  .dock-slot-label { display:none; }
+  body.playing header #slot { appearance:none; width:122px; padding:0 19px 0 6px;
+    text-overflow:ellipsis; color:var(--dock-muted); font-variant-numeric:tabular-nums; }
+  body.playing .dock-slot .ui-icon { position:absolute; pointer-events:none; right:4px; width:12px; height:12px; color:var(--dock-muted); }
+  body.playing #stats { margin:0 6px; font-size:12px; color:var(--dock-muted); }
+  @media (max-width:540px), (pointer:coarse) {
+    body.playing #stats { display:none; }
+  }
+  @media (max-width:420px) {
+    body.playing header { --dock-gap:3px; }
+    body.playing header button, body.playing header select { min-height:38px; font-size:12px; padding:0 5px; }
+    body.playing .dock-actions button { width:34px; padding:0; }
+    body.playing .dock-saves button, body.playing .dock-saves select { min-height:34px; }
+    body.playing header #slot { width:59px; padding-right:13px; color:transparent; }
+    body.playing header #slot option { color:var(--dock-fg); background:var(--dock-surface); }
+    body.playing .dock-slot-label { display:block; position:absolute; left:6px; pointer-events:none;
+      color:var(--dock-muted); font:580 12px/1 system-ui, sans-serif; }
+    body.playing .dock-slot-label::before { content:"Slot 1"; }
+    body.playing .dock-slot:has(option[value="2"]:checked) .dock-slot-label::before { content:"Slot 2"; }
+    body.playing .dock-slot:has(option[value="3"]:checked) .dock-slot-label::before { content:"Slot 3"; }
+    body.playing .dock-slot .ui-icon { width:10px; height:10px; right:3px; }
+  }
   body.playing main { display:block; padding:0; }
   /* the game view is exactly one screen: toolbar on top, the picture as large as fits below it */
   body.playing { display:flex; flex-direction:column; height:100dvh; overflow:hidden; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   body.playing main { flex:1 1 auto; min-height:0; container-type:size; position:relative; display:flex; justify-content:center; padding:12px 12px 12px; }
-  body.playing #stage { max-width:none; margin:0; flex:none; width:min(100cqw, calc(100cqh * var(--display-ratio))); padding:0; }
+  body.playing #stage { min-width:0; max-width:none; margin:0; flex:none; width:min(100cqw, calc(100cqh * var(--display-ratio))); padding:0; }
   body.playing #views canvas { border-radius:10px; box-shadow: 0 0 0 1px #ffffff14, 0 30px 90px #000a, 0 0 120px #6a5ad855; }
   body.playing .tag, body.playing #drop { display:none; }
   #more { display:none; }
-  body.playing #more { display:inline-block; }
+  body.playing #more { display:grid; }
   @keyframes rise { from { opacity:0; transform: scale(.55) translateY(-40px); } }
   #helpbtn { display:none; }
-  body.playing #helpbtn { display:inline-block; }
+  body.playing #helpbtn { display:grid; }
   #help { position:fixed; inset:0; z-index:20; display:grid; place-items:center; padding:16px; background:#07070f80; transition: opacity .45s ease, background .45s ease; }
   #help.closing { opacity:0; pointer-events:none; }
   #help.closing .sheet { transform: translateY(24px) scale(.97); }
@@ -141,12 +198,6 @@
   @media (pointer:coarse) {
     body.playing:not(.haspad) #touchpad { display:block; position:absolute; z-index:6; left:0; right:0; bottom:0; height:min(42vh, 300px); pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none; }
     body.playing:not(.haspad) main { padding:8px 0 calc(min(42vh, 300px) + 16px); }   /* the picture sits above the touch controller */
-    body.playing header { margin:6px 6px 0; width:auto; max-width:none; flex-wrap:wrap; justify-content:center; gap:6px; padding:6px 8px; }
-    body.playing header button, body.playing header select { padding:5px 8px; font-size:12px; white-space:nowrap; }
-    body.playing header { flex-wrap:nowrap; justify-content:space-between; gap:4px; }
-    body.playing header .lg { display:none; }   /* short labels on phones so the toolbar is one row */
-    body.playing #slot { max-width:84px; }
-    body.playing #stats { display:none; }
   }
   #touchpad, #touchpad * { touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
   body.playing { touch-action:none; overscroll-behavior:none; }
@@ -193,7 +244,8 @@
   }
   #fullscreen-actions[hidden] { display:none; }
   #fullscreen-actions button {
-    min-width:44px; min-height:44px; background:#161825e8; color:#fff;
+    min-width:44px; min-height:44px; border-color:var(--dock-border);
+    border-radius:var(--dock-inner); background:var(--dock-surface); color:var(--dock-fg);
   }
 
   /* ---- intro: a console made of CSS 3D faces ---- */
@@ -286,7 +338,7 @@
 </head>
 <body>
 <header>
-  <button id="eject" title="Stop the game and go back to the console to pick another">←<span class="lg"> Back to</span> Games</button>
+  <button id="eject" title="Stop the game and go back to the console to pick another"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 6-6 6 6 6M6 12h13"/></svg><span>Games</span></button>
   <h1>gc-webgpu</h1>
   <label class="file">Open file…<input id="file" type="file" accept=".dol,.elf,.iso,.gcm,.rvz,.gcz,.ciso,.wia" hidden></label>
   <label class="opt">Picture <select id="renderer"><option value="webgpu">WebGPU</option><option value="software">Software (reference)</option><option value="compare">Compare both</option><option value="none">None (CPU speed test)</option></select></label>
@@ -294,10 +346,15 @@
   <label class="opt">CPU <select id="cpu"><option value="0">Interpreter</option><option value="5">Cached interpreter</option><option value="6" selected>WebAssembly translator</option></select></label>
   <label class="opt"><input id="dual" type="checkbox" checked> Graphics on its own thread</label>
   <label class="opt"><input id="uncap" type="checkbox"> No speed limit</label>
-  <span class="opt" style="display:flex;gap:6px;align-items:center"><select id="slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><button id="save" disabled title="Save state (F5)">Save<span class="lg"> state</span></button><button id="loadst" disabled title="Load state (F7)">Load<span class="lg"> state</span></button></span>
-  <button id="helpbtn" title="Show the controls (?)">🎮<span class="lg"> Controls</span></button>
-  <button id="more" type="button" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings-panel" aria-expanded="false">⚙<span class="lg"> Settings</span></button>
-  <button id="fsbtn" type="button" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen (V or double-click the picture)">⛶</button>
+  <div class="dock-saves" role="group" aria-label="Save states">
+    <span class="dock-slot"><select id="slot" aria-label="Save state slot" title="Save state slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select><span class="dock-slot-label" aria-hidden="true"></span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>
+    <button id="save" disabled title="Save state (F5)">Save</button><button id="loadst" disabled title="Load state (F7)">Load</button>
+  </div>
+  <div class="dock-actions" role="group" aria-label="Play view controls">
+    <button id="more" type="button" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings-panel" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
+    <button id="helpbtn" type="button" title="Show the controls (?)" aria-label="Controls"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.8 7h8.4a3.5 3.5 0 0 1 3.4 2.7l1 4.2a2.5 2.5 0 0 1-4.2 2.3L14.7 14H9.3l-1.7 2.2a2.5 2.5 0 0 1-4.2-2.3l1-4.2A3.5 3.5 0 0 1 7.8 7Z"/><path d="M8 9.5v3m-1.5-1.5h3m6-.5h.1m2 1.5h.1"/></svg></button>
+    <button id="fsbtn" type="button" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen (V or double-click the picture)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/></svg></button>
+  </div>
   <div id="stats">no game</div>
 </header>
 <main>
@@ -310,7 +367,7 @@
   <div class="settings-shell">
     <div class="settings-heading">
       <h2 id="settings-title">Settings</h2>
-      <button id="settings-close" class="settings-close" type="button" aria-label="Close settings" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      <button id="settings-close" class="settings-close" type="button" aria-label="Close settings" autofocus><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     <div class="settings-section">
       <div class="ratio-row">
@@ -329,15 +386,15 @@
       <p id="display-ratio-hint" hidden>Stretches 4:3 games.</p>
     </div>
     <div class="settings-actions">
-      <button id="game-only-btn" class="settings-action" type="button" title="Game-only fullscreen (Shift+V)">Game-only fullscreen <span aria-hidden="true">⛶</span></button>
-      <button id="settings-controls" class="settings-action" type="button">Controls &amp; shortcuts <span aria-hidden="true">›</span></button>
+      <button id="game-only-btn" class="settings-action" type="button" title="Game-only fullscreen (Shift+V)">Game-only fullscreen <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/></svg></button>
+      <button id="settings-controls" class="settings-action" type="button">Controls &amp; shortcuts <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></button>
     </div>
     <details class="settings-details">
-      <summary>Controller inputs<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></summary>
+      <summary>Controller inputs<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></summary>
       <div class="settings-detail-content"><div id="pad"></div></div>
     </details>
     <details class="settings-details">
-      <summary>Diagnostics<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></summary>
+      <summary>Diagnostics<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></summary>
       <div class="settings-detail-content">
         <p id="info">Starting…</p>
         <p id="gpuinfo"></p><p id="jitinfo"></p><p id="padinfo"></p><p id="diff"></p>
