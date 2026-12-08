@@ -275,6 +275,7 @@ const padCallouts = new Map();   // keyboard code -> callout group
 }
 // ---- controls menu: shown when a game starts (unless turned off), reopened with the button or "?" ----
 const help = $('help');
+const settings = $('settings-panel');
 const helpAuto = () => { try { return localStorage.getItem('gcw-help-auto') !== '0'; } catch { return true; } };
 $('helpauto').checked = helpAuto();
 $('helpauto').addEventListener('change', (e) => { try { localStorage.setItem('gcw-help-auto', e.target.checked ? '1' : '0'); } catch { /* private mode */ } });
@@ -288,6 +289,7 @@ $('helpbtn').addEventListener('click', openHelp);
 $('helpclose').addEventListener('click', closeHelp);
 help.addEventListener('click', (e) => { if (e.target === help) closeHelp(); });
 addEventListener('keydown', (e) => {
+  if (settings.open) return; // Let the native dialog handle Escape and navigation.
   if (!help.hidden && e.key === 'Escape') { e.preventDefault(); closeHelp(); return; }
   if (e.key === 'Escape' && viewportMode) { e.preventDefault(); leaveFullscreen(); return; }
   if (help.hidden && e.code === 'KeyV' && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey &&
@@ -299,7 +301,44 @@ addEventListener('keydown', (e) => {
 }, true);
 addEventListener('keyup', (e) => padCallouts.get(e.code)?.classList.remove('on'), true);
 addEventListener('blur', () => { for (const g of padCallouts.values()) g.classList.remove('on'); });
-$('more').addEventListener('click', () => document.body.classList.toggle('panel'));
+$('more').addEventListener('click', () => {
+  if (!settings.open) {
+    settings.showModal();
+    $('more').setAttribute('aria-expanded', 'true');
+  }
+});
+$('settings-close').addEventListener('click', () => settings.close());
+settings.addEventListener('click', (event) => {
+  if (event.target === settings) settings.close(); // backdrop
+});
+settings.addEventListener('close', () => {
+  if (settings.open) return;
+  $('more').setAttribute('aria-expanded', 'false');
+  if (!fullscreenPending && !document.body.classList.contains('immersive') && help.hidden)
+    $('more').focus({ preventScroll: true });
+});
+$('settings-controls').addEventListener('click', () => {
+  settings.close();
+  openHelp();
+  $('helpclose').focus({ preventScroll: true });
+});
+
+// Presentation only: don't restart the emulator or alter its internal resolution.
+const displayRatio = $('display-ratio');
+const ratioChoices = displayRatio.querySelectorAll('input[name="aspect-ratio"]');
+function setDisplayRatio(value) {
+  const ratio = value === '16:9' ? '16:9' : '4:3';
+  document.body.dataset.displayRatio = ratio;
+  for (const choice of ratioChoices) choice.checked = choice.value === ratio;
+  $('display-ratio-hint').hidden = ratio !== '16:9';
+}
+try { setDisplayRatio(localStorage.getItem('gcw-display-ratio')); } catch { setDisplayRatio('4:3'); }
+displayRatio.addEventListener('change', (event) => {
+  if (event.target.name !== 'aspect-ratio') return;
+  setDisplayRatio(event.target.value);
+  try { localStorage.setItem('gcw-display-ratio', event.target.value); } catch { /* private mode */ }
+});
+
 // The page, not just the picture, goes fullscreen so the touch overlay,
 // toolbar and controls dialog stay in the same fullscreen subtree.
 const fullscreenTarget = document.documentElement;
@@ -339,7 +378,7 @@ function syncFullscreen() {
   $('fullscreen-actions').hidden = !active;
   syncFullscreenTouch();
   if (active && (!wasActive || (gameOnly && !wasGameOnly))) {
-    document.body.classList.remove('panel');
+    if (settings.open) settings.close();
     $('stage').focus({ preventScroll: true });
   } else if (!active && wasActive) {
     $(wasGameOnly ? 'more' : 'fsbtn').focus({ preventScroll: true });
@@ -381,7 +420,7 @@ function toggleGameOnly() {
   if (viewportMode || isNativeFullscreen()) syncFullscreen();
   else return enterFullscreen();
 }
-$('game-only-btn').addEventListener('click', toggleGameOnly);
+$('game-only-btn').addEventListener('click', () => { settings.close(); toggleGameOnly(); });
 $('game-only-exit').addEventListener('click', leaveFullscreen);
 // Enter belongs to the focused UI buttons, not the game's Start input.
 for (const id of ['more', 'fsbtn', 'game-only-btn', 'fullscreen-touch', 'game-only-exit']) {
@@ -463,6 +502,7 @@ document.addEventListener('touchmove', (e) => { if (document.body.classList.cont
 let lastTouchEnd = 0;
 document.addEventListener('touchend', (e) => {
   const now = Date.now();
+  if (settings.open) return;
   if (document.body.classList.contains('playing') && now - lastTouchEnd < 350) e.preventDefault();   // double tap
   lastTouchEnd = now;
 }, { passive: false });
