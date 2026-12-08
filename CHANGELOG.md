@@ -1,5 +1,10 @@
 # Changelog
 
+## Game audio and Game-only fullscreen
+
+- Power starts game audio without a second tap or key press. Audio reconnects when the emulator restarts.
+- Game-only fullscreen hides the on-screen Exit and Touch controls. Press Escape or Shift+V to leave. Regular fullscreen keeps its controls.
+
 ## Display ratio
 
 - Choose standard 4:3 or stretched 16:9 in Settings → Aspect ratio without restarting the game.
