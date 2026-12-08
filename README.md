@@ -29,7 +29,7 @@ Connect a controller and press a button, use the touch controls, or play with th
 | D-pad | T / F / G / H |
 | Start | Enter |
 
-**F5** saves to the selected slot and **F7** loads it. Each game has three save-state slots stored in this browser.
+**F5** saves to the selected slot and **F7** loads it. Each game has three save-state slots. New snapshots are stored as small compressed blocks in browser-local file storage (OPFS), not as a full copy in the emulator heap. The previous slot remains available if a write fails. Older snapshots are kept and use the original decoder, which can require more memory. See the [save-state test notes](docs/save-state-testing.md).
 
 A game's own save menu writes to its virtual memory card, separately from the
 toolbar's save states. Wait for “In-game save stored in this browser” before

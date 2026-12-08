@@ -5,6 +5,7 @@
 // (File.slice + FileReaderSync) instead of being copied into WebAssembly memory.
 import createDolphin from './dolphin.js';
 import { restoreMemoryCard } from './memory-card.js';
+import { isStateFile, openStateOperation, stateDirectory, stateFileIO } from './state-files.js';
 import { CORE_STATE, HOST_ALIVE } from './shared.js';
 
 let M = null;
@@ -47,6 +48,43 @@ async function stopAndFlush(id) {
   }
 }
 
+let snapshot = null;
+let snapshotPoisoned = false;
+async function endSnapshot(error) {
+  const op = snapshot;
+  if (!op || op.ending) return;
+  op.ending = true;
+  clearTimeout(op.deadline);
+  let size = 0;
+  try { if (!error && op.mode === 'save') size = op.files.handles[0].getSize(); }
+  catch (e) { error = e?.message || String(e); }
+  try { await op.files?.finish(!error); }
+  catch (e) { error ||= e?.message || String(e); }
+  snapshot = null;
+  post({ t: 'fsdata', id: op.id, data: { ok: !error, error, size } });
+}
+
+async function beginSnapshot({ id, mode, path }) {
+  if (snapshot || snapshotPoisoned) {
+    post({ t: 'fsdata', id, data: { ok: false, error: snapshotPoisoned ?
+      'Reopen the game before using toolbar snapshots again.' : 'A snapshot is already in progress.' } });
+    return;
+  }
+  const op = snapshot = { id, mode };
+  try {
+    const directory = await stateDirectory();
+    op.files = await openStateOperation(directory, mode, path);
+    op.io = stateFileIO(op.files.handles, () => new Uint8Array(M.wasmMemory.buffer));
+    op.deadline = setTimeout(() => {
+      snapshotPoisoned = true;
+      endSnapshot('The emulator stopped responding while handling the snapshot.');
+    }, 60000);
+    command(mode === 'save' ? 'web-save-state' : 'web-load-state');
+  } catch (e) {
+    endSnapshot(e?.message || String(e));
+  }
+}
+
 function unmountLast() {
   if (!lastMount) return;
   try { M.FS.unmount(lastMount); M.FS.rmdir(lastMount); } catch (e) { /* still open: leave it */ }
@@ -58,6 +96,10 @@ self.onmessage = (e) => {
   if (!M) return;
   if (m.t === 'cmd') {
     command(m.text);
+  } else if (m.t === 'disk-state') {
+    beginSnapshot(m);
+  } else if (m.t === 'disk-remove') {
+    if (isStateFile(m.path)) stateDirectory().then(dir => dir.removeEntry(m.path)).catch(() => {});
   } else if (m.t === 'stop-and-flush') {
     stopAndFlush(m.id);
   } else if (m.t === 'fsread') {            // hand a file from the emulator's file system to the page (save states)
@@ -98,11 +140,27 @@ createDolphin({
   wasmMemory,
   print: (s) => post({ t: 'log', s }),
   printErr: (s) => post({ t: 'log', s, err: true }),
+  onStateIO: (...args) => {
+    const op = snapshot;
+    if (!op?.io || op.ending) return 0;
+    try { return op.io(...args); }
+    catch (e) { op.ioError = e?.message || String(e); return 0; }
+  },
   onNotify: (kind, text) => {
+    if (kind === 'web-state-ok' || kind === 'web-state-error') {
+      endSnapshot(kind === 'web-state-ok' ? undefined : snapshot?.ioError || text);
+      return;
+    }
     if (pendingBoots > 0 && (kind === 'booted' || kind === 'error')) pendingBoots--;
     post({ t: 'notify', kind, text });
   },
-  onAbort: (what) => post({ t: 'log', s: 'ABORT ' + what + '\n' + new Error().stack, err: true }),
+  onAbort: (what) => {
+    if (snapshot) {
+      snapshotPoisoned = true;
+      endSnapshot('The emulator stopped while handling the snapshot. The previous slot was not changed.');
+    }
+    post({ t: 'log', s: 'ABORT ' + what + '\n' + new Error().stack, err: true });
+  },
 }).then(async (mod) => {
   const failed = (error) => post({ t: 'card-error', s: error?.message || String(error) });
   try {

@@ -2,6 +2,7 @@
 // gc-webgpu page: starts one emulator instance (or two, for the comparison view), shows the picture,
 // feeds the controller, and reports speed.
 import * as S from './shared.js';
+import { isStateFile, makeStateFile, STREAM_SLOT_VERSION } from './state-files.js';
 import { emulatorMemoryBudget } from './memory-budget.js';
 import { attachAudio } from '../audio/audio.js';
 import { initGPU, GpuRenderer } from './gpu.js';
@@ -11,6 +12,7 @@ const track = (e, p) => window.gcwTrack?.(e, { game: window.gcwGameLabel || 'own
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const logEl = $('log');
+let snapshotBusy = false;
 function log(s) {
   logEl.textContent += s + '\n';
   if (/\[startup\]|booted|WebGPU adapter/.test(s)) setTimeout(() => window.saveReport?.(), 0);
@@ -193,10 +195,20 @@ class Instance {
   maybeReady() { if (this.heap && this.coreReady && !this.ready) { this.ready = true; this._res(); } }
   cmd(text) { this.worker.postMessage({ t: 'cmd', text }); }
   // read / write / remove a file in the emulator's in-memory file system (save states)
-  fs(t, path, data) {
+  fs(t, path, data, mode) {
     const id = (this.fsId = (this.fsId || 0) + 1);
-    return new Promise((res) => { (this.fsWait ||= {})[id] = res; this.worker.postMessage({ t, id, path, data }); });
+    return new Promise((res) => { (this.fsWait ||= {})[id] = res; this.worker.postMessage({ t, id, path, data, mode }); });
   }
+  async diskState(mode, path) {
+    let timer;
+    try {
+      const result = await Promise.race([this.fs('disk-state', path, null, mode),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The emulator did not answer. Reopen the game before trying again.')), 75000); })]);
+      if (!result?.ok) throw new Error(result?.error || 'The emulator did not finish the snapshot.');
+      return result;
+    } finally { clearTimeout(timer); }
+  }
+  removeDiskState(path) { this.worker.postMessage({ t: 'disk-remove', path }); }
   writePad() { if (this.ready) this.f32.set(padState, (this.shared + S.PAD) >> 2); }
   boot(file, name) {
     this.cmd('set backend ' + ({ webgpu: 'WebGPU', software: 'Software Renderer', none: 'Null' })[this.backend]);
@@ -308,6 +320,7 @@ function wantedBackends() {
 }
 let startGeneration = 0;
 async function start() {
+  if (snapshotBusy) return;
   const generation = ++startGeneration;
   if (instances.length) {
     const errors = (await Promise.all(instances.map(i => i.stopAndFlush()))).filter(Boolean);
@@ -339,6 +352,7 @@ async function start() {
   if (current) $('drop').style.display = 'none';
 }
 function load(file, name) {
+  if (snapshotBusy) { notice('Wait for the snapshot to finish before opening a game.'); return; }
   current = { file, name };
   if (!started) { started = true; start(); }   // first game: start the emulator now (it boots `current`)
   setTimeout(refreshSlots, 0);
@@ -375,52 +389,84 @@ const saves = {
   },
   key(slot) { return `${current.name}|${current.file.size}|${slot}`; },
   get(slot) { return this.op('readonly', (st) => st.get(this.key(slot))); },
-  put(slot, v) { return this.op('readwrite', (st) => st.put(v, this.key(slot))); },
+  async swap(key, next) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('states', 'readwrite');
+      const store = tx.objectStore('states');
+      const before = store.get(key);
+      before.onsuccess = () => store.put(next, key);
+      tx.oncomplete = () => resolve(before.result);
+      tx.onabort = () => reject(tx.error || new Error('Browser storage cancelled the save.'));
+    });
+  },
 };
 const gameInstance = () => instances.find((i) => i.backend !== 'software') || instances[0];
 async function refreshSlots() {
   const on = !!(current && /\.(iso|gcm|rvz|gcz|ciso|wia|dol|elf)$/i.test(current.name));
-  $('save').disabled = $('loadst').disabled = !on;
+  $('save').disabled = $('loadst').disabled = !on || snapshotBusy;
   for (const o of $('slot').options) {
     let label = 'Slot ' + o.value;
     if (on) { try { const v = await saves.get(o.value); if (v) label += ' · ' + new Date(v.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }); else label += ' · empty'; } catch {} }
     o.textContent = label;
   }
 }
-// save/load status: the status panel is hidden while playing, so it also shows on the game screen
+// Save/Load are serialized. Slots only point to immutable, flushed OPFS files.
 const say = (t) => { $('info').textContent = t; notice(t); };
+function setSnapshotBusy(on) {
+  snapshotBusy = on;
+  $('save').disabled = $('loadst').disabled = on;
+  $('eject').disabled = on;
+  if (!on) refreshSlots();
+}
 async function saveState() {
-  const i = gameInstance(); if (!i || !current) return;
-  const slot = $('slot').value, path = '/savestate.sav';
-  $('save').disabled = true; say(`Saving to slot ${slot}…`);
+  const i = gameInstance();
+  if (!i?.ready || i.state() !== 2 || !current || snapshotBusy) return;
+  const slot = $('slot').value, key = saves.key(slot), game = current.name;
+  const file = makeStateFile();
+  setSnapshotBusy(true); say(`Saving to slot ${slot}…`);
+  let committed = false;
   try {
-    await i.fs('fsrm', path);
-    i.cmd('savestate ' + path);
-    // Dolphin compresses and writes the file on its own thread: wait until it is there and complete
-    let data = null, last = -1;
-    for (let k = 0; k < 100; k++) {
-      await new Promise((r) => setTimeout(r, 200));
-      const d = await i.fs('fsread', path);
-      if (d && d.length && d.length === last) { data = d; break; }
-      last = d ? d.length : -1;
-    }
-    if (!data) throw new Error('the emulator did not write a save state');
-    try { await navigator.storage?.persist?.(); } catch {}
-    await saves.put(slot, { data, time: Date.now(), game: current.name });
-    say(`Saved to slot ${slot} (${(data.length / 1048576).toFixed(1)} MB, kept in this browser).`);
+    const result = await i.diskState('save', file);
+    const previous = await saves.swap(key, { file, size: result.size, time: Date.now(), game, version: STREAM_SLOT_VERSION });
+    committed = true;
+    if (isStateFile(previous?.file)) i.removeDiskState(previous.file);
+    say(`Saved to slot ${slot} (${(result.size / 1048576).toFixed(1)} MB, kept in this browser).`);
   } catch (e) {
     say('Could not save: ' + e.message);
+  } finally {
+    if (!committed) i.removeDiskState(file);
+    setSnapshotBusy(false);
   }
-  $('save').disabled = false;
-  refreshSlots();
 }
 async function loadState() {
-  const i = gameInstance(); if (!i || !current) return;
+  const i = gameInstance();
+  if (!i?.ready || i.state() !== 2 || !current || snapshotBusy) return;
   const slot = $('slot').value;
-  const v = await saves.get(slot).catch(() => null);
-  if (!v) { say(`Slot ${slot} is empty for this game.`); return; }
-  for (const inst of instances) { await inst.fs('fswrite', '/loadstate.sav', v.data); inst.cmd('loadstate /loadstate.sav'); }
-  say(`Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`);
+  setSnapshotBusy(true);
+  try {
+    const v = await saves.get(slot);
+    if (!v) { say(`Slot ${slot} is empty for this game.`); return; }
+    say(`Loading slot ${slot}…`);
+    if (v.version === STREAM_SLOT_VERSION && isStateFile(v.file)) {
+      for (const inst of instances) await inst.diskState('load', v.file);
+    } else if (v.data) {
+      // Older releases stored Dolphin-format compressed bytes directly in IndexedDB.
+      // Retain them without migration or deletion. Loading those files needs the
+      // legacy decoder's extra memory; use desktop Chrome for them if needed.
+      for (const inst of instances) {
+        await inst.fs('fswrite', '/loadstate.sav', v.data);
+        inst.cmd('loadstate /loadstate.sav');
+      }
+    } else {
+      throw new Error('This save format is not supported by the current build.');
+    }
+    say(`Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`);
+  } catch (e) {
+    say('Could not load: ' + e.message);
+  } finally {
+    setSnapshotBusy(false);
+  }
 }
 $('save').addEventListener('click', saveState);
 $('loadst').addEventListener('click', loadState);
@@ -454,7 +500,7 @@ function notice(text) {
   n.timer = setTimeout(() => n.classList.add('gone'), 12000);
 }
 function fallBack(why) {
-  if (fellBack) return;
+  if (fellBack || snapshotBusy) return;
   fellBack = true;
   log('Switching to the software renderer: ' + why);
   track('renderer_fallback', { reason: why });
@@ -464,6 +510,7 @@ function fallBack(why) {
 }
 window.gcwNotice = notice;
 $('eject').addEventListener('click', async () => {
+  if (snapshotBusy) return;
   const button = $('eject');
   button.disabled = true;
   try {

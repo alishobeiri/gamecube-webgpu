@@ -1,8 +1,14 @@
 # Changelog
 
+## Disk-backed toolbar save states
+
+- New GameCube snapshots use small compressed blocks in browser-local file storage instead of creating a complete state in WebAssembly memory.
+- A slot is updated only after its new file is flushed. A failed save preserves the previous slot.
+- Older snapshots are retained; their legacy decoder can still need more memory. In-game memory-card saves are unchanged.
+
 ## iPad save states
 
-- Give iPadOS a larger fixed emulator heap so toolbar Save State has room to create a snapshot. Phone and desktop memory settings are unchanged.
+- The prior iPad-only heap increase was a stopgap. New disk-backed saves restore the previous 384 MiB fixed budget on iPadOS.
 
 ## Fullscreen and build identification
 
