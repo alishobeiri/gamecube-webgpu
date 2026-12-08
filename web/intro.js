@@ -375,7 +375,7 @@ function syncFullscreen() {
   const gameOnly = active && gameOnlyMode;
   document.body.classList.toggle('immersive', active);
   document.body.classList.toggle('game-only', gameOnly);
-  $('fullscreen-actions').hidden = !active;
+  $('fullscreen-actions').hidden = !active || gameOnly;
   syncFullscreenTouch();
   if (active && (!wasActive || (gameOnly && !wasGameOnly))) {
     if (settings.open) settings.close();
