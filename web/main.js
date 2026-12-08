@@ -88,7 +88,14 @@ function keyboardToPad() {
 addEventListener('keydown', (e) => {
   if (e.key === 'Shift') { shift = true; keyboardToPad(); return; }
   const n = KEYS[e.code];
-  if (n && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) { held.set(n, performance.now()); keyboardToPad(); } }
+  if (n && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    if (!e.repeat) {
+      held.set(n, performance.now());
+      keyboardToPad();
+      if (!e.altKey) dispatchEvent(new Event('gcw:physical-input'));
+    }
+  }
 });
 addEventListener('keyup', (e) => {
   if (e.key === 'Shift') { shift = false; keyboardToPad(); return; }
@@ -126,6 +133,9 @@ function pollGamepads() {
   fromPad[idx.DU] = on(12); fromPad[idx.DD] = on(13); fromPad[idx.DL] = on(14); fromPad[idx.DR] = on(15);
   stick(gp.axes[0] || 0, gp.axes[1] || 0, 'ML', 'MR', 'MU', 'MD');
   stick(gp.axes[2] || 0, gp.axes[3] || 0, 'CL', 'CR', 'CU', 'CD');
+  // React to a new mapped press, not just connecting a controller or minor stick drift.
+  if (fromPad.some((v, i) => v > 0.25 && prev[i] <= 0.25))
+    dispatchEvent(new Event('gcw:physical-input'));
   for (let i = 0; i < N; i++) if (fromPad[i] !== prev[i]) { commit(); break; }
 }
 // Poll often (not only per animation frame) so input is not tied to the page's refresh rate.

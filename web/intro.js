@@ -304,20 +304,45 @@ $('more').addEventListener('click', () => document.body.classList.toggle('panel'
 // toolbar and controls dialog stay in the same fullscreen subtree.
 const fullscreenTarget = document.documentElement;
 let viewportMode = false, fullscreenPending = false, gameOnlyMode = false;
+let touchAvailable = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer:coarse)').matches;
+let touchVisible = true;
+function syncFullscreenTouch() {
+  document.body.classList.toggle('has-touch', touchAvailable);
+  document.body.classList.toggle('touch-hidden', !touchVisible);
+  $('fullscreen-touch').hidden = !touchAvailable || gameOnlyMode;
+  $('fullscreen-touch').setAttribute('aria-pressed', String(touchVisible));
+}
+addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'touch' || touchAvailable) return;
+  touchAvailable = true;
+  syncFullscreenTouch();
+}, true);
+addEventListener('gcw:physical-input', () => {
+  if (!document.body.classList.contains('playing') || !help.hidden || !touchVisible) return;
+  touchVisible = false;
+  syncFullscreenTouch();
+});
+$('fullscreen-touch').addEventListener('click', () => {
+  touchVisible = !touchVisible;
+  syncFullscreenTouch();
+});
+syncFullscreenTouch();
 const isNativeFullscreen = () => document.fullscreenElement === fullscreenTarget;
 function syncFullscreen() {
   const active = viewportMode || isNativeFullscreen();
+  const wasActive = document.body.classList.contains('immersive');
   const wasGameOnly = document.body.classList.contains('game-only');
   if (!active && !fullscreenPending) gameOnlyMode = false;
   const gameOnly = active && gameOnlyMode;
   document.body.classList.toggle('immersive', active);
   document.body.classList.toggle('game-only', gameOnly);
-  $('game-only-exit').hidden = !gameOnly;
-  if (gameOnly && !wasGameOnly) {
+  $('fullscreen-actions').hidden = !active;
+  syncFullscreenTouch();
+  if (active && (!wasActive || (gameOnly && !wasGameOnly))) {
     document.body.classList.remove('panel');
     $('stage').focus({ preventScroll: true });
-  } else if (!gameOnly && wasGameOnly) {
-    $('more').focus({ preventScroll: true });
+  } else if (!active && wasActive) {
+    $(wasGameOnly ? 'more' : 'fsbtn').focus({ preventScroll: true });
   }
   $('fsbtn').setAttribute('aria-pressed', String(active));
   $('fsbtn').title = active ? 'Exit fullscreen (V)' : 'Fullscreen (V or double-click the picture)';
@@ -359,7 +384,7 @@ function toggleGameOnly() {
 $('game-only-btn').addEventListener('click', toggleGameOnly);
 $('game-only-exit').addEventListener('click', leaveFullscreen);
 // Enter belongs to the focused UI buttons, not the game's Start input.
-for (const id of ['more', 'game-only-btn', 'game-only-exit']) {
+for (const id of ['more', 'fsbtn', 'game-only-btn', 'fullscreen-touch', 'game-only-exit']) {
   const button = $(id);
   button.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;

@@ -18,7 +18,7 @@ The file picker accepts GameCube disc images (`.iso`, `.gcm`, `.rvz`, `.gcz`, `.
 
 ## Controls
 
-Connect a controller and press a button, use the touch controls, or play with the keyboard. Press `?` during play to see the controller layout. Press `V` or use the ⛶ button to toggle fullscreen. Touch controls and the toolbar remain available. For a larger picture without the toolbar or virtual controls, choose **More → Game-only fullscreen** or press `Shift+V`. Use **Exit**, `V`, or `Esc` to return. If the browser does not allow native fullscreen, the game fills the available page and the browser's controls may remain visible.
+Connect a controller and press a button, use the touch controls, or play with the keyboard. Press `?` during play to see the controller layout. Press `V` or use the ⛶ button to toggle fullscreen. Fullscreen hides the toolbar and overlays touch controls on touch devices without shrinking the picture. Playing with a keyboard or controller hides the overlay; tap **Touch controls** to bring it back. To skip the overlay entirely, choose **More → Game-only fullscreen** or press `Shift+V`. Use **Exit**, `V`, or `Esc` to return. If the browser does not allow native fullscreen, the game fills the available page and the browser's controls may remain visible.
 
 | GameCube input | Keyboard |
 | --- | --- |

@@ -129,14 +129,22 @@
   body.playing.immersive main { align-items:center; }
   body.playing.immersive #views canvas { border-radius:0; box-shadow:none; }
   #fsbtn[aria-pressed="true"] { border-color:var(--acc); }
-  body.playing.game-only header, body.playing.game-only aside,
-  body.playing.game-only:not(.haspad) #touchpad { display:none; }
-  body.playing.game-only main { padding:0; }
-  body.playing.game-only #stage { min-width:0; }
-  #game-only-exit {
+  body.playing.immersive header, body.playing.immersive aside,
+  body.playing.immersive:not(.haspad) #touchpad { display:none; }
+  body.playing.immersive main { padding:0; }
+  body.playing.immersive #stage { min-width:0; }
+  body.playing.immersive.has-touch:not(.game-only):not(.touch-hidden) #touchpad {
+    display:block; position:absolute; inset:0; height:auto; z-index:6;
+    pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none;
+  }
+  body.playing.immersive #touchpad .tl, body.playing.immersive #touchpad .tr { top:60px; }
+  #fullscreen-actions {
     position:fixed; z-index:8; top:calc(env(safe-area-inset-top) + 8px);
-    right:calc(env(safe-area-inset-right) + 8px); min-width:44px; min-height:44px;
-    background:#161825e8; color:#fff;
+    right:calc(env(safe-area-inset-right) + 8px); display:flex; gap:6px;
+  }
+  #fullscreen-actions[hidden] { display:none; }
+  #fullscreen-actions button {
+    min-width:44px; min-height:44px; background:#161825e8; color:#fff;
   }
 
   /* ---- intro: a console made of CSS 3D faces ---- */
@@ -260,7 +268,10 @@
     <p style="opacity:.7;font-size:12px;margin:4px 2px">Built on the <a href="https://dolphin-emu.org" style="color:inherit">Dolphin</a> emulator. Free software under the GPL (version 2 or later): <a href="https://github.com/alishobeiri/gamecube-webgpu" style="color:inherit">source code</a>. No games are included; files you open stay in your browser.</p>
   </aside>
 </main>
-<button id="game-only-exit" type="button" aria-label="Exit game-only fullscreen" hidden>Exit</button>
+<div id="fullscreen-actions" hidden>
+  <button id="fullscreen-touch" type="button" aria-pressed="true" hidden>Touch controls</button>
+  <button id="game-only-exit" type="button" aria-label="Exit fullscreen">Exit</button>
+</div>
 <div id="help" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="helptitle">
     <h2 id="helptitle">Controls</h2>
