@@ -2,7 +2,7 @@
 
 ## Display ratio
 
-- Choose standard 4:3 or stretched 16:9 in More → Display without restarting the game.
+- Choose standard 4:3 or stretched 16:9 in Settings → Aspect ratio without restarting the game.
 
 ## Disk-backed toolbar save states
 
@@ -16,7 +16,7 @@
 
 ## Fullscreen and build identification
 
-- Fullscreen hides the toolbar and overlays touch controls without shrinking the picture. Keyboard or controller input hides the overlay; a **Touch controls** button restores it. **More → Game-only fullscreen** (or **Shift+V**) skips the overlay entirely.
+- Fullscreen hides the toolbar and overlays touch controls without shrinking the picture. Keyboard or controller input hides the overlay; a **Touch controls** button restores it. **Settings → Game-only fullscreen** (or **Shift+V**) skips the overlay entirely.
 - In landscape touch mode, L, R, and Z are positioned below the in-game toolbar instead of at the screen edge.
 - The console screen links to the deployed build's source commit.
 

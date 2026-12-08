@@ -18,7 +18,7 @@ The file picker accepts GameCube disc images (`.iso`, `.gcm`, `.rvz`, `.gcz`, `.
 
 ## Controls
 
-Connect a controller and press a button, use the touch controls, or play with the keyboard. Press `?` during play to see the controller layout. Press `V` or use the ⛶ button to toggle fullscreen. Fullscreen hides the toolbar and overlays touch controls on touch devices without shrinking the picture. Playing with a keyboard or controller hides the overlay; tap **Touch controls** to bring it back. To skip the overlay entirely, choose **More → Game-only fullscreen** or press `Shift+V`. Use **Exit**, `V`, or `Esc` to return. If the browser does not allow native fullscreen, the game fills the available page and the browser's controls may remain visible.
+Connect a controller and press a button, use the touch controls, or play with the keyboard. Press `?` during play to see the controller layout. Press `V` or use the ⛶ button to toggle fullscreen. Fullscreen hides the toolbar and overlays touch controls on touch devices without shrinking the picture. Playing with a keyboard or controller hides the overlay; tap **Touch controls** to bring it back. To skip the overlay entirely, choose **Settings → Game-only fullscreen** or press `Shift+V`. Use **Exit**, `V`, or `Esc` to return. If the browser does not allow native fullscreen, the game fills the available page and the browser's controls may remain visible.
 
 | GameCube input | Keyboard |
 | --- | --- |
@@ -29,7 +29,7 @@ Connect a controller and press a button, use the touch controls, or play with th
 | D-pad | T / F / G / H |
 | Start | Enter |
 
-**More → Display → Aspect ratio** switches between standard 4:3 and 16:9 without restarting the game. The 16:9 setting widens the browser's display; turn on widescreen in the game itself if it supports it. For 4:3 games this only stretches the picture, rather than revealing a wider view.
+**Settings → Aspect ratio** switches between standard 4:3 and 16:9 without restarting the game. The 16:9 setting widens the browser's display; turn on widescreen in the game itself if it supports it. For 4:3 games this only stretches the picture, rather than revealing a wider view.
 
 **F5** saves to the selected slot and **F7** loads it. Each game has three save-state slots. New snapshots are stored as small compressed blocks in browser-local file storage (OPFS), not as a full copy in the emulator heap. The previous slot remains available if a write fails. Older snapshots are kept and use the original decoder, which can require more memory. See the [save-state test notes](docs/save-state-testing.md).
 

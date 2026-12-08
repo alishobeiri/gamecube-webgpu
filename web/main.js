@@ -88,6 +88,7 @@ function keyboardToPad() {
   commit();
 }
 addEventListener('keydown', (e) => {
+  if ($('settings-panel').open) return;
   if (e.key === 'Shift') { shift = true; keyboardToPad(); return; }
   const n = KEYS[e.code];
   if (n && !e.metaKey && !e.ctrlKey) {
@@ -472,6 +473,7 @@ $('save').addEventListener('click', saveState);
 $('loadst').addEventListener('click', loadState);
 $('slot').addEventListener('change', refreshSlots);
 addEventListener('keydown', (e) => {  // F5 save, F7 load (F5 would otherwise reload the page)
+  if ($('settings-panel').open) return;
   if (e.code === 'F5' && !$('save').disabled) { e.preventDefault(); saveState(); }
   else if (e.code === 'F7' && !$('loadst').disabled) { e.preventDefault(); loadState(); }
 });
