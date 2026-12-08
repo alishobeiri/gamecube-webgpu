@@ -129,6 +129,23 @@
   body.playing.immersive main { align-items:center; }
   body.playing.immersive #views canvas { border-radius:0; box-shadow:none; }
   #fsbtn[aria-pressed="true"] { border-color:var(--acc); }
+  body.playing.immersive header, body.playing.immersive aside,
+  body.playing.immersive:not(.haspad) #touchpad { display:none; }
+  body.playing.immersive main { padding:0; }
+  body.playing.immersive #stage { min-width:0; }
+  body.playing.immersive.has-touch:not(.game-only):not(.touch-hidden) #touchpad {
+    display:block; position:absolute; inset:0; height:auto; z-index:6;
+    pointer-events:none; user-select:none; -webkit-user-select:none; touch-action:none;
+  }
+  body.playing.immersive #touchpad .tl, body.playing.immersive #touchpad .tr { top:60px; }
+  #fullscreen-actions {
+    position:fixed; z-index:8; top:calc(env(safe-area-inset-top) + 8px);
+    right:calc(env(safe-area-inset-right) + 8px); display:flex; gap:6px;
+  }
+  #fullscreen-actions[hidden] { display:none; }
+  #fullscreen-actions button {
+    min-width:44px; min-height:44px; background:#161825e8; color:#fff;
+  }
 
   /* ---- intro: a console made of CSS 3D faces ---- */
   #intro { position:fixed; inset:0; z-index:10; display:grid; grid-template-rows:minmax(300px, 1fr) auto; overflow-x:hidden; overflow-y:auto;
@@ -235,7 +252,7 @@
   <div id="stats">no game</div>
 </header>
 <main>
-  <div id="stage">
+  <div id="stage" tabindex="-1">
     <div id="views"></div>
     <div id="drop">Drop a GameCube homebrew file here (.dol, .elf) or a disc image (.iso, .gcm, .rvz),<br>or press “Built-in test scene”. Files are read in this tab and never uploaded.</div>
   </div>
@@ -243,6 +260,7 @@
     <div class="card">
       <h2>Controller (port 1)</h2>
       <div id="pad"></div>
+      <button id="game-only-btn" type="button" title="Game-only fullscreen (Shift+V)">Game-only fullscreen</button>
       <p class="hint" style="opacity:.75;font-size:12px;margin:8px 0 0">Hold <b>Shift</b> for a half tilt (walk, tilt attacks). A game controller works too: plug it in and press a button. <b>F5</b> saves a state, <b>F7</b> loads it (kept in this browser).</p>
     </div>
     <div class="card"><h2>Status</h2><button id="diagbtn" style="float:right;margin-top:-4px">📋 Copy diagnostics</button><p id="info">starting…</p><p id="gpuinfo" style="opacity:.75"></p><p id="jitinfo" style="opacity:.75"></p><p id="padinfo" style="opacity:.75"></p><p id="diff" style="opacity:.9"></p></div>
@@ -250,6 +268,10 @@
     <p style="opacity:.7;font-size:12px;margin:4px 2px">Built on the <a href="https://dolphin-emu.org" style="color:inherit">Dolphin</a> emulator. Free software under the GPL (version 2 or later): <a href="https://github.com/alishobeiri/gamecube-webgpu" style="color:inherit">source code</a>. No games are included; files you open stay in your browser.</p>
   </aside>
 </main>
+<div id="fullscreen-actions" hidden>
+  <button id="fullscreen-touch" type="button" aria-pressed="true" hidden>Touch controls</button>
+  <button id="game-only-exit" type="button" aria-label="Exit fullscreen">Exit</button>
+</div>
 <div id="help" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="helptitle">
     <h2 id="helptitle">Controls</h2>
@@ -260,7 +282,7 @@
     </svg>
     <p id="gametips" class="gametips" hidden></p>
     <p class="live">Press any key to see which button it is.</p>
-    <div class="emu"><span><kbd>Shift</kbd> + arrows: half tilt (walk, tilts)</span><span><kbd>F5</kbd> save state</span><span><kbd>F7</kbd> load state</span><span><kbd>V</kbd> fullscreen (or double-click)</span><span><kbd>?</kbd> this menu</span></div>
+    <div class="emu"><span><kbd>Shift</kbd> + arrows: half tilt (walk, tilts)</span><span><kbd>F5</kbd> save state</span><span><kbd>F7</kbd> load state</span><span><kbd>V</kbd> fullscreen (or double-click)</span><span><kbd>Shift+V</kbd> game-only fullscreen</span><span><kbd>?</kbd> this menu</span></div>
     <p class="pad">🎮 <b>Game controller?</b> Plug it in and press any button; it plays as player 1.</p>
     <p class="foot"><label><input id="helpauto" type="checkbox" checked> Show this when a game starts</label><button id="helpclose">Let's play</button></p>
   </div>
