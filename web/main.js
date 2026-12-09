@@ -3,6 +3,7 @@
 // feeds the controller, and reports speed.
 import * as S from './shared.js';
 import { isStateFile, makeStateFile, STREAM_SLOT_VERSION } from './state-files.js';
+import { removeSlotFile, removeSlotRecord, slotIdentity, slotLockAvailable, withStateSlot } from './state-slots.js';
 import { emulatorMemoryBudget } from './memory-budget.js';
 import { attachAudio, detachAudio } from '../audio/audio.js';
 import { initGPU, GpuRenderer } from './gpu.js';
@@ -389,7 +390,6 @@ const saves = {
     return new Promise((res, rej) => { const tx = db.transaction('states', mode); const r = fn(tx.objectStore('states')); tx.oncomplete = () => res(r?.result); tx.onerror = () => rej(tx.error); });
   },
   key(slot) { return `${current.name}|${current.file.size}|${slot}`; },
-  get(slot) { return this.op('readonly', (st) => st.get(this.key(slot))); },
   async swap(key, next) {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -403,20 +403,45 @@ const saves = {
   },
 };
 const gameInstance = () => instances.find((i) => i.backend !== 'software') || instances[0];
+const slotEvents = typeof BroadcastChannel === 'function' ? new BroadcastChannel('gcw-state-slots') : null;
+slotEvents?.addEventListener('message', () => refreshSlots());
+let refreshSlotGeneration = 0;
+let deletionCandidate = null;
+let selectedSlot = null;
 async function refreshSlots() {
+  const generation = ++refreshSlotGeneration;
   const on = !!(current && /\.(iso|gcm|rvz|gcz|ciso|wia|dol|elf)$/i.test(current.name));
   $('save').disabled = $('loadst').disabled = !on || snapshotBusy;
+  const selection = $('slot').value, gameRecord = current;
+  selectedSlot = null;
+  $('delete-state').disabled = true;
   for (const o of $('slot').options) {
-    let label = 'Slot ' + o.value;
-    if (on) { try { const v = await saves.get(o.value); if (v) label += ' · ' + new Date(v.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }); else label += ' · empty'; } catch {} }
+    const slot = o.value;
+    let label = 'Slot ' + slot;
+    if (on) {
+      try {
+        const key = saves.key(slot);
+        const v = await saves.op('readonly', (st) => st.get(key));
+        if (generation !== refreshSlotGeneration || gameRecord !== current) return;
+        if (v) {
+          const date = Number.isFinite(v.time) ? new Date(v.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '';
+          if (date) label += ' · ' + date;
+          if (slot === selection) selectedSlot = { slot, key, time: date, game: gameRecord.name, identity: slotIdentity(v) };
+        } else label += ' · empty';
+      } catch {}
+    }
+    if (generation !== refreshSlotGeneration || gameRecord !== current) return;
     o.textContent = label;
   }
+  $('delete-state').disabled = !selectedSlot || snapshotBusy || !slotLockAvailable();
 }
 // Save/Load are serialized. Slots only point to immutable, flushed OPFS files.
 const say = (t) => { $('info').textContent = t; notice(t); };
 function setSnapshotBusy(on) {
   snapshotBusy = on;
   $('save').disabled = $('loadst').disabled = on;
+  $('delete-state').disabled = on;
+  $('slot').disabled = on;
   $('eject').disabled = on;
   if (!on) refreshSlots();
 }
@@ -428,11 +453,16 @@ async function saveState() {
   setSnapshotBusy(true); say(`Saving to slot ${slot}…`);
   let committed = false;
   try {
-    const result = await i.diskState('save', file);
-    const previous = await saves.swap(key, { file, size: result.size, time: Date.now(), game, version: STREAM_SLOT_VERSION });
-    committed = true;
-    if (isStateFile(previous?.file)) i.removeDiskState(previous.file);
-    say(`Saved to slot ${slot} (${(result.size / 1048576).toFixed(1)} MB, kept in this browser).`);
+    await withStateSlot(key, async () => {
+      const result = await i.diskState('save', file);
+      const previous = await saves.swap(key, { file, size: result.size, time: Date.now(), game, version: STREAM_SLOT_VERSION });
+      committed = true;
+      if (previous?.version === STREAM_SLOT_VERSION && isStateFile(previous.file)) {
+        try { await removeSlotFile(previous.file); } catch { /* the new save is already committed */ }
+      }
+      slotEvents?.postMessage('changed');
+      say(`Saved to slot ${slot} (${(result.size / 1048576).toFixed(1)} MB, kept in this browser).`);
+    });
   } catch (e) {
     say('Could not save: ' + e.message);
   } finally {
@@ -443,35 +473,91 @@ async function saveState() {
 async function loadState() {
   const i = gameInstance();
   if (!i?.ready || i.state() !== 2 || !current || snapshotBusy) return;
-  const slot = $('slot').value;
+  const slot = $('slot').value, key = saves.key(slot);
   setSnapshotBusy(true);
   try {
-    const v = await saves.get(slot);
-    if (!v) { say(`Slot ${slot} is empty for this game.`); return; }
-    say(`Loading slot ${slot}…`);
-    if (v.version === STREAM_SLOT_VERSION && isStateFile(v.file)) {
-      for (const inst of instances) await inst.diskState('load', v.file);
-    } else if (v.data) {
-      // Older releases stored Dolphin-format compressed bytes directly in IndexedDB.
-      // Retain them without migration or deletion. Loading those files needs the
-      // legacy decoder's extra memory; use desktop Chrome for them if needed.
-      for (const inst of instances) {
-        await inst.fs('fswrite', '/loadstate.sav', v.data);
-        inst.cmd('loadstate /loadstate.sav');
+    await withStateSlot(key, async () => {
+      const v = await saves.op('readonly', (st) => st.get(key));
+      if (!v) { say(`Slot ${slot} is empty for this game.`); return; }
+      say(`Loading slot ${slot}…`);
+      if (v.version === STREAM_SLOT_VERSION && isStateFile(v.file)) {
+        for (const inst of instances) await inst.diskState('load', v.file);
+      } else if (v.data) {
+        // Older releases stored Dolphin-format compressed bytes directly in IndexedDB.
+        // Read them without migration. Loading those files needs the
+        // legacy decoder's extra memory; use desktop Chrome for them if needed.
+        for (const inst of instances) {
+          await inst.fs('fswrite', '/loadstate.sav', v.data);
+          inst.cmd('loadstate /loadstate.sav');
+        }
+      } else {
+        throw new Error('This save format is not supported by the current build.');
       }
-    } else {
-      throw new Error('This save format is not supported by the current build.');
-    }
-    say(`Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`);
+      say(`Loaded slot ${slot} (saved ${new Date(v.time).toLocaleString()}).`);
+    });
   } catch (e) {
     say('Could not load: ' + e.message);
   } finally {
     setSnapshotBusy(false);
   }
 }
+function clearDeleteConfirmation() {
+  deletionCandidate = null;
+  $('delete-state-confirm').hidden = true;
+  $('delete-state').hidden = false;
+}
+function deleteStatus(message) {
+  $('delete-state-status').textContent = message;
+  $('delete-state-status').hidden = !message;
+}
+$('settings-panel').addEventListener('close', () => {
+  clearDeleteConfirmation();
+  deleteStatus('');
+});
+$('delete-state').addEventListener('click', () => {
+  if (!current || !selectedSlot || snapshotBusy || selectedSlot.key !== saves.key($('slot').value)) return;
+  deletionCandidate = selectedSlot;
+  const { game, slot, time } = deletionCandidate;
+  $('delete-state-target').textContent = `${game}, slot ${slot}${time ? ' (' + time + ')' : ''}`;
+  deleteStatus('');
+  $('delete-state').hidden = true;
+  $('delete-state-confirm').hidden = false;
+  $('delete-state-cancel').focus();
+});
+$('delete-state-cancel').addEventListener('click', () => {
+  clearDeleteConfirmation();
+  $('delete-state').focus();
+});
+$('delete-state-submit').addEventListener('click', async () => {
+  const selected = deletionCandidate;
+  if (!selected || !current || snapshotBusy || !slotLockAvailable() || selected.key !== saves.key($('slot').value)) return;
+  clearDeleteConfirmation();
+  setSnapshotBusy(true);
+  try {
+    await withStateSlot(selected.key, async () => {
+      const removed = await removeSlotRecord(await saves.open(), selected.key, selected.identity);
+      if (!removed) {
+        deleteStatus('This slot changed. Review the current save before trying again.');
+        return;
+      }
+      slotEvents?.postMessage('changed');
+      try {
+        await removeSlotFile(removed.file);
+        deleteStatus(`Deleted slot ${selected.slot}.`);
+      } catch {
+        // A file cleanup failure cannot leave a live pointer to a missing file.
+        deleteStatus(`Deleted slot ${selected.slot}, but the browser could not reclaim its storage.`);
+      }
+    });
+  } catch (e) {
+    deleteStatus('Could not delete the save state: ' + e.message);
+  } finally {
+    setSnapshotBusy(false);
+  }
+});
 $('save').addEventListener('click', saveState);
 $('loadst').addEventListener('click', loadState);
-$('slot').addEventListener('change', refreshSlots);
+$('slot').addEventListener('change', () => { clearDeleteConfirmation(); refreshSlots(); });
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   const saving = e.code === 'F5';
