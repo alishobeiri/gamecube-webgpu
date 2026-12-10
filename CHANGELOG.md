@@ -1,5 +1,9 @@
 # Changelog
 
+## Delete an individual save state
+
+- Select a slot, then use Settings → Delete selected save state. The confirmation identifies the exact game and slot; other slots and in-game memory cards stay untouched.
+
 ## Game audio and Game-only fullscreen
 
 - Power starts game audio without a second tap or key press. Audio reconnects when the emulator restarts.

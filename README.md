@@ -31,7 +31,7 @@ Connect a controller and press a button, use the touch controls, or play with th
 
 **Settings → Aspect ratio** switches between standard 4:3 and 16:9 without restarting the game. The 16:9 setting widens the browser's display; turn on widescreen in the game itself if it supports it. For 4:3 games this only stretches the picture, rather than revealing a wider view.
 
-**F5** saves to the selected slot and **F7** loads it. Each game has three save-state slots. New snapshots are stored as small compressed blocks in browser-local file storage (OPFS), not as a full copy in the emulator heap. The previous slot remains available if a write fails. Older snapshots are kept and use the original decoder, which can require more memory. See the [save-state test notes](docs/save-state-testing.md).
+**F5** saves to the selected slot and **F7** loads it. Each game has three save-state slots. To remove one, select the slot and choose **Settings → Delete selected save state**. Confirm the game and slot; this does not delete in-game memory-card saves. New snapshots are stored as small compressed blocks in browser-local file storage (OPFS), not as a full copy in the emulator heap. The previous slot remains available if a write fails. Older snapshots are kept and use the original decoder, which can require more memory. See the [save-state test notes](docs/save-state-testing.md).
 
 A game's own save menu writes to its virtual memory card, separately from the
 toolbar's save states. Wait for “In-game save stored in this browser” before

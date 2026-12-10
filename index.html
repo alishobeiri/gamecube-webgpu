@@ -86,6 +86,10 @@
   .settings-detail-content button:not(.on):hover { background:var(--dock-hover); }
   .settings-detail-content #gpuinfo, .settings-detail-content #jitinfo,
   .settings-detail-content #padinfo, .settings-detail-content #diff { font-size:12px; margin:5px 0; color:var(--dock-muted); overflow-wrap:anywhere; }
+  #delete-state-confirm p, #delete-state-status { margin:8px 0; overflow-wrap:anywhere; }
+  .delete-state-buttons { display:flex; gap:8px; flex-wrap:wrap; }
+  #delete-state-submit { color:#fff; background:#8f333c; border-color:#b95d65; }
+  #delete-state[hidden], #delete-state-confirm[hidden], #delete-state-status[hidden] { display:none; }
   #settings-panel #log { background:var(--dock-recess); padding:8px; border-radius:var(--dock-inner); max-height:120px; touch-action:pan-y; }
   @media (max-width:560px) and (pointer:coarse) {
     #settings-panel { width:calc(100vw - 16px); margin:auto auto max(env(safe-area-inset-bottom), 8px); }
@@ -388,6 +392,18 @@
     <div class="settings-actions">
       <button id="game-only-btn" class="settings-action" type="button" title="Game-only fullscreen (Shift+V)">Game-only fullscreen <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/></svg></button>
       <button id="settings-controls" class="settings-action" type="button">Controls &amp; shortcuts <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
+    <div class="settings-section" id="delete-state-section">
+      <button id="delete-state" class="settings-action" type="button" disabled>Delete selected save state</button>
+      <div id="delete-state-confirm" hidden>
+        <p id="delete-state-target"></p>
+        <p>This permanently deletes only this slot. In-game saves stay intact.</p>
+        <div class="delete-state-buttons">
+          <button id="delete-state-cancel" type="button">Cancel</button>
+          <button id="delete-state-submit" type="button">Delete save state</button>
+        </div>
+      </div>
+      <p id="delete-state-status" role="status" hidden></p>
     </div>
     <details class="settings-details">
       <summary>Controller inputs<span class="settings-disclosure" aria-hidden="true"><span class="when-closed">Show</span><span class="when-open">Hide</span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></summary>
